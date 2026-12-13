@@ -1,0 +1,40 @@
+[
+  {
+    "id": "sample-feed-5a1e",
+    "name": "Sample feed",
+    "kind": "sample",
+    "enabled": true,
+    "intervalSec": 300,
+    "createdAt": "2026-11-05T00:00:00Z"
+  },
+  {
+    "id": "the-verge-7c3d",
+    "name": "The Verge",
+    "kind": "rss",
+    "url": "https://www.theverge.com/rss/index.xml",
+    "category": "Tech",
+    "enabled": true,
+    "intervalSec": 600,
+    "createdAt": "2026-11-05T00:00:01Z"
+  },
+  {
+    "id": "washington-post-politics-2b9f",
+    "name": "Washington Post — Politics",
+    "kind": "rss",
+    "url": "https://feeds.washingtonpost.com/rss/politics",
+    "category": "Politics",
+    "enabled": true,
+    "intervalSec": 600,
+    "createdAt": "2026-11-05T00:00:02Z"
+  },
+  {
+    "id": "washington-post-business-e41a",
+    "name": "Washington Post — Business",
+    "kind": "rss",
+    "url": "https://feeds.washingtonpost.com/rss/business",
+    "category": "Economy",
+    "enabled": true,
+    "intervalSec": 600,
+    "createdAt": "2026-11-05T00:00:03Z"
+  }
+]
