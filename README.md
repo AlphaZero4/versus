@@ -6,15 +6,37 @@ Crowd-prediction markets in the style of Polymarket and Kalshi. People search tr
 
 ## Run it
 
-```bash
-# API: Go 1.23+, standard library only. Serves http://localhost:8787
-cd backend && go run ./cmd/server
-```
+You need **Go 1.23+** and **Node 20+**. There are no keys, accounts or databases to set up.
 
-```bash
-# Web: Node 20+. Serves http://localhost:5173 and proxies /api to :8787
-cd frontend && npm install && npm run dev
-```
+1. Get the code (the repo is private, so sign in to GitHub first, for example with `gh auth login`):
+
+   ```bash
+   git clone https://github.com/AlphaZero4/versus.git && cd versus
+   ```
+
+2. Start the API and leave it running. It serves http://localhost:8787:
+
+   ```bash
+   cd backend && go run ./cmd/server
+   ```
+
+3. In a second terminal, from the `versus` folder, start the web app:
+
+   ```bash
+   cd frontend && npm install && npm run dev
+   ```
+
+4. Open **http://localhost:5173**. The first headlines arrive within seconds; all feeds take a few minutes.
+
+To check the API on its own: `curl -s localhost:8787/api/health`. To stop, press Ctrl+C in both terminals. Your votes
+and sources stay in `backend/data`.
+
+| Problem | Fix |
+|---|---|
+| "Can't reach the Versus API" | The API from step 2 is not running. Start it, then press Retry |
+| `address already in use` | Another program has port 8787 or 5173. Stop it. The web app expects the API on 8787 |
+
+Settings are environment variables of the API, for example `DEMO=1 go run ./cmd/server`:
 
 | Setting | Default | What it does |
 |---|---|---|
