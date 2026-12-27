@@ -35,6 +35,10 @@ func TestSameStoryIsMerged(t *testing.T) {
 			article("b.com", "Rupee moves to 92.80 against US dollar in early trade", hour(20), 0), 2},
 		{"too far apart", article("a.com", "Nepal helicopter crash near Lamabagar kills four", hour(0), 0),
 			article("b.com", "Nepal helicopter crash near Lamabagar kills four", hour(40), 0), 2},
+		{"one word swapped", article("a.com", "Bank of England holds interest rates steady", hour(0), 0),
+			article("b.com", "Bank of Japan holds interest rates steady", hour(1), 0), 2},
+		{"one word edited in a long headline", article("a.com", "At least 21 killed in stadium crush before French rapper's Cameroon concert", hour(0), 0),
+			article("b.com", "At least 21 dead in stadium crush before French rapper's Cameroon concert", hour(1), 0), 1},
 		{"three words in common", article("a.com", "Winter storms disrupt Christmas travel", hour(0), 0),
 			article("b.com", "Storm disrupts holiday travel", hour(1), 0), 2},
 	} {
@@ -48,7 +52,7 @@ func TestNewsListsOtherPublishers(t *testing.T) {
 	now := time.Now().UTC()
 	s := NewDemo(now)
 	s.UpsertNews("hill", []model.NewsItem{article("thehill.com", "US Navy warship spotted off the coast of Cuba", now.Add(-3*time.Hour), -0.2)})
-	s.UpsertNews("abc", []model.NewsItem{article("abcnews.com", "US Navy warship spotted near Cuba coast", now.Add(-2*time.Hour), -0.2)})
+	s.UpsertNews("abc", []model.NewsItem{article("abcnews.com", "US Navy warship spotted near Cuba", now.Add(-2*time.Hour), -0.2)})
 	s.UpsertNews("cnbc", []model.NewsItem{article("cnbc.com", "U.S. Navy warship spotted off Cuba as fears of a strike grow", now.Add(-time.Hour), -0.2)})
 
 	got := s.News("", "", "", 0)

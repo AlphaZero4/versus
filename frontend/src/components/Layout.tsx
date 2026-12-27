@@ -42,12 +42,24 @@ export default function Layout() {
   const [user, setUser] = useState<User | null>(null);
   const [demo, setDemo] = useState(false);
 
+  // Asked on every page change, and again until it answers: made-up odds must not show without the banner.
   useEffect(() => {
-    api
-      .health()
-      .then((h) => setDemo(h.demo))
-      .catch(() => {});
-  }, []);
+    let alive = true;
+    let timer = 0;
+    const ask = () => {
+      api
+        .health()
+        .then((h) => alive && setDemo(h.demo))
+        .catch(() => {
+          if (alive) timer = window.setTimeout(ask, 3000);
+        });
+    };
+    ask();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [location.pathname]);
 
   // Keep the box in sync with /search?q=…
   useEffect(() => {

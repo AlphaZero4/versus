@@ -53,7 +53,6 @@ type sourceState struct {
 	src         model.DataSource // config + runtime status
 	version     uint64           // bumped when fetch-relevant config changes
 	fetching    bool
-	again       bool          // another fetch was requested while fetching
 	done        chan struct{} // closed when the current fetch run ends
 	lastAttempt time.Time     // zero = fetch as soon as possible
 	wait        time.Duration // pause after the last refusal; doubles each time
@@ -128,7 +127,7 @@ func (m *Manager) pollDue() {
 	ctx := m.baseLocked()
 	for _, st := range due {
 		s := site(st.src)
-		if running == maxFetches {
+		if running >= maxFetches {
 			return
 		}
 		if busy[s] || now.Before(m.free[s]) {
@@ -163,55 +162,51 @@ func (m *Manager) baseLocked() context.Context {
 
 func (st *sourceState) claim() { st.fetching, st.done = true, make(chan struct{}) }
 
-// fetch runs one fetch of a pull source now and records the outcome. If a fetch
-// is already running it asks that run to go again and waits for it, so callers
-// always observe a result based on the latest config.
-func (m *Manager) fetch(id string) {
+// refresh makes a source due now and waits for the result if its fetch can start
+// at once. A busy, resting or refusing site keeps its turn in pollDue instead.
+func (m *Manager) refresh(ctx context.Context, id string) {
 	m.mu.Lock()
 	st, ok := m.srcs[id]
-	if !ok || !st.src.Enabled {
-		m.mu.Unlock()
+	if ok && !st.fetching {
+		st.lastAttempt = time.Time{}
+	}
+	m.mu.Unlock()
+	if !ok {
 		return
 	}
-	ctx := m.baseLocked()
-	if st.fetching {
-		st.again = true
-		done := st.done
-		m.mu.Unlock()
+	m.pollDue()
+	m.mu.Lock()
+	running, done := st.fetching, st.done
+	m.mu.Unlock()
+	if running {
 		select {
 		case <-done:
 		case <-ctx.Done():
 		}
-		return
 	}
-	st.claim()
-	m.mu.Unlock()
-	m.run(ctx, st)
 }
 
-// run fetches a claimed source, and again for as long as a newer fetch is asked for.
+// run fetches a claimed source and records the outcome.
 func (m *Manager) run(ctx context.Context, st *sourceState) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer func() {
-		st.fetching, st.again = false, false
+		st.fetching = false
 		m.free[site(st.src)] = time.Now().Add(m.gap)
 		close(st.done)
 	}()
 	exists := func() bool { return m.srcs[st.src.ID] == st }
-	for p, ok := Get(st.src.Kind); ok && exists() && st.src.Enabled && ctx.Err() == nil; {
-		st.again = false
-		st.lastAttempt = time.Now()
-		src, ver := cloneSource(st.src), st.version
-		m.mu.Unlock()
-		items, err := m.runPlugin(ctx, p, src)
-		m.mu.Lock()
-		if exists() && st.version == ver && st.src.Enabled { // otherwise the result is for an old config
-			m.applyLocked(st, items, err)
-		}
-		if !st.again {
-			return
-		}
+	p, ok := Get(st.src.Kind)
+	if !ok || !exists() || !st.src.Enabled || ctx.Err() != nil {
+		return
+	}
+	st.lastAttempt = time.Now()
+	src, ver := cloneSource(st.src), st.version
+	m.mu.Unlock()
+	items, err := m.runPlugin(ctx, p, src)
+	m.mu.Lock()
+	if exists() && st.version == ver && st.src.Enabled { // otherwise the result is for an old config
+		m.applyLocked(st, items, err)
 	}
 }
 
@@ -231,7 +226,17 @@ func (m *Manager) runPlugin(ctx context.Context, p Plugin, src model.DataSource)
 	if err != nil {
 		return nil, err
 	}
-	return enrichBatch(src, raw, nil, m.sink.MarketsSnapshot(), time.Now().UTC()), nil
+	now := time.Now().UTC()
+	if src.LastFetchedAt == nil {
+		// Undated items are of unknown age on the first fetch, and must not all pass for breaking
+		// news. Feeds list the newest first, so guess an hour between them.
+		for i := range raw {
+			if raw[i].PublishedAt.IsZero() {
+				raw[i].PublishedAt = now.Add(-time.Duration(i) * time.Hour)
+			}
+		}
+	}
+	return enrichBatch(src, raw, nil, m.sink.MarketsSnapshot(), now), nil
 }
 
 // applyLocked records a fetch/ingest outcome. On error the old items are kept.

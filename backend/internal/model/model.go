@@ -153,7 +153,7 @@ type Signal struct {
 	VoteVelocity  float64   `json:"voteVelocity"`  // votes / hour (24h)
 	Conviction    float64   `json:"conviction"`    // avg stake of recent votes, 0..100 (0 = no votes)
 	NewsSentiment float64   `json:"newsSentiment"` // -1..1
-	Score         float64   `json:"score"`         // -100..100 composite
+	Score         float64   `json:"score"`         // -100..100, from vote momentum
 	Direction     string    `json:"direction"`     // BULLISH | BEARISH | NEUTRAL
 	UpdatedAt     time.Time `json:"updatedAt"`
 }

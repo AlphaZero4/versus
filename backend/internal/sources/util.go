@@ -213,10 +213,10 @@ func cleanText(s string) string {
 	return strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
 }
 
-// firstClean returns the first value that is non-empty after cleanText.
+// firstClean returns the first value that is non-empty after cleanText. Some feeds send the word "null".
 func firstClean(vals ...string) string {
 	for _, v := range vals {
-		if c := cleanText(v); c != "" {
+		if c := cleanText(v); c != "" && c != "null" {
 			return c
 		}
 	}
@@ -256,6 +256,7 @@ var timeLayouts = []string{
 	"2 Jan 2006 15:04 -0700",
 	"2 Jan 2006 15:04:05 MST",
 	"2 Jan 2006 15:04:05",
+	"2 Jan, 2006 -0700", // SEBI
 	"2 January 2006 15:04:05 -0700",
 	"Jan 2, 2006 15:04:05",
 	"January 2, 2006 3:04 PM",

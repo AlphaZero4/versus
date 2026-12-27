@@ -288,7 +288,8 @@ func (s *Store) Stats() Stats {
 // ---------- model.NewsSink ----------
 
 // UpsertNews stores items for a source, deduplicated by item ID (a newer copy
-// replaces the old one but keeps its time), keeping the newest maxNewsPerSource.
+// replaces the old one but keeps its time, unless the headline changed), keeping the
+// newest maxNewsPerSource.
 func (s *Store) UpsertNews(sourceID string, items []model.NewsItem) {
 	if sourceID == "" || len(items) == 0 {
 		return
@@ -310,7 +311,7 @@ func (s *Store) UpsertNews(sourceID string, items []model.NewsItem) {
 			continue
 		}
 		if i, ok := idx[n.ID]; ok {
-			if first := cur[i].PublishedAt; first.Before(n.PublishedAt) {
+			if first := cur[i].PublishedAt; cur[i].Title == n.Title && first.Before(n.PublishedAt) {
 				n.PublishedAt = first // undated items arrive stamped "now" on every fetch
 			}
 			cur[i] = newReport(n)

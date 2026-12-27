@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Coins, Crown, Target, Trophy, Vote as VoteIcon } from "lucide-react";
 import { api } from "../lib/api";
 import type { User, VoteWithMarket } from "../lib/types";
-import { compact, pct, signed, timeAgo } from "../lib/format";
+import { compact, pct, plural, signed, timeAgo } from "../lib/format";
 import { getUserId, USER_UPDATED_EVENT } from "../lib/user";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -115,7 +115,7 @@ export default function Portfolio() {
         <section className="card min-w-0 overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <h2 className="font-semibold">Your votes</h2>
-            {sortedVotes.length > 0 && <span className="num text-xs text-muted">{sortedVotes.length} positions</span>}
+            {sortedVotes.length > 0 && <span className="num text-xs text-muted">{sortedVotes.length} {plural(sortedVotes.length, "position")}</span>}
           </div>
           {votes === null ? (
             <div className="flex flex-col gap-2 p-4" aria-hidden="true">

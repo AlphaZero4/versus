@@ -131,8 +131,12 @@ func overlap(a, b *report, shared int) float64 {
 	if shared < minShared || o < minOverlap || a.site == b.site {
 		return 0
 	}
-	if o < sureOverlap && a.Sentiment*b.Sentiment < 0 { // "oil rises …" and "oil falls …"
-		return 0
+	if o < sureOverlap {
+		swapped := len(a.words)-shared == 1 && len(b.words)-shared == 1 // "Bank of England holds …" and "Bank of Japan holds …"
+		opposite := a.Sentiment*b.Sentiment < 0                         // "oil rises …" and "oil falls …"
+		if swapped || opposite {
+			return 0
+		}
 	}
 	aNum, bNum := slices.ContainsFunc(a.words, isNumber), slices.ContainsFunc(b.words, isNumber)
 	if aNum && bNum && !slices.ContainsFunc(a.words, func(w string) bool { return isNumber(w) && slices.Contains(b.words, w) }) {

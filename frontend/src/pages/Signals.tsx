@@ -474,7 +474,7 @@ export default function Signals() {
         )}
       </div>
 
-      <p className="text-xs text-muted">Signals blend vote momentum with news sentiment, and odds with few votes behind them say little. Not financial
+      <p className="text-xs text-muted">The score comes from vote momentum alone, and odds with few votes behind them say little. Not financial
         advice.</p>
     </div>
   );

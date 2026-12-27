@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -402,6 +403,36 @@ func TestUnchangedFeedIsNotSentAgain(t *testing.T) {
 	}
 }
 
+func TestUndatedItemsAreNotAllBreakingNews(t *testing.T) {
+	titles := []string{"b", "a"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "<rss><channel>")
+		for _, s := range titles {
+			fmt.Fprintf(w, "<item><title>%s</title><link>https://ex.com/%s</link></item>", s, s)
+		}
+		io.WriteString(w, "</channel></rss>")
+	}))
+	defer srv.Close()
+	sink := newFakeSink()
+	m, h, _ := newTestManager(t, sink, "[]")
+	src := addFeed(t, h, "Feed", srv.URL)
+	m.bg.Wait()
+	titles = []string{"c", "b", "a"}
+	age := map[string]time.Duration{}
+	for _, it := range sink.items(src.ID) {
+		age[it.Title] = time.Since(it.PublishedAt).Round(time.Hour)
+	}
+	call(t, h, "POST", "/api/sources/"+src.ID+"/refresh", nil, nil)
+	for _, it := range sink.items(src.ID) {
+		if it.Title == "c" {
+			age["c"] = time.Since(it.PublishedAt).Round(time.Hour)
+		}
+	}
+	if age["b"] != 0 || age["a"] != time.Hour || age["c"] != 0 {
+		t.Errorf("ages %v; want the first batch an hour apart, and later items new", age)
+	}
+}
+
 func TestBacksOffWhenRefused(t *testing.T) {
 	calls, status, retry := 0, http.StatusTooManyRequests, ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -472,11 +503,47 @@ func TestOneRequestPerSiteAtATime(t *testing.T) {
 	}
 
 	m.gap = time.Hour
-	addFeed(t, h, "/e", srv.URL+"/e")
+	e := addFeed(t, h, "/e", srv.URL+"/e")
 	m.bg.Wait()
 	addFeed(t, h, "/f", srv.URL+"/f")
 	m.bg.Wait()
+	call(t, h, "POST", "/api/sources/"+e.ID+"/refresh", nil, nil)
+	m.bg.Wait()
 	eq(t, "requests while the site rests", calls, 5)
+	clear(m.free)
+	m.pollDue()
+	m.bg.Wait()
+	eq(t, "the refresh gets its turn later", m.srcs[e.ID].lastAttempt.IsZero(), false)
+}
+
+func TestRefreshKeepsTheFetchLimit(t *testing.T) {
+	var mu sync.Mutex
+	now, most := 0, 0
+	m, h, _ := newTestManager(t, newFakeSink(), "[]")
+	var refreshes sync.WaitGroup
+	for range maxFetches + 6 { // each server is its own site
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			now++
+			most = max(most, now)
+			mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			mu.Lock()
+			now--
+			mu.Unlock()
+			io.WriteString(w, testFeed)
+		}))
+		defer srv.Close()
+		id := addFeed(t, h, "Feed", srv.URL).ID
+		refreshes.Add(1)
+		go func() {
+			defer refreshes.Done()
+			call(t, h, "POST", "/api/sources/"+id+"/refresh", nil, nil)
+		}()
+	}
+	refreshes.Wait()
+	m.bg.Wait()
+	eq(t, "most fetches at once", most, maxFetches)
 }
 
 func TestDeleteWhileFetching(t *testing.T) {
@@ -493,11 +560,7 @@ func TestDeleteWhileFetching(t *testing.T) {
 	<-started
 	refreshed := make(chan int)
 	go func() { refreshed <- call(t, h, "POST", "/api/sources/"+src.ID+"/refresh", nil, nil).Code }()
-	for waiting := false; !waiting; time.Sleep(time.Millisecond) {
-		m.mu.Lock()
-		waiting = m.srcs[src.ID].again
-		m.mu.Unlock()
-	}
+	time.Sleep(10 * time.Millisecond) // let it start waiting; it answers 404 either way
 	call(t, h, "DELETE", "/api/sources/"+src.ID, nil, nil)
 	release <- true
 	if code := <-refreshed; code != 404 {

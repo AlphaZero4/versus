@@ -8,7 +8,10 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
+	"time"
 
 	"versus/internal/model"
 )
@@ -109,8 +112,14 @@ type feedCategory struct {
 	Text string `xml:",chardata"`
 }
 
+// ESPN writes the reader's local time but calls it EST, which can put a fresh story hours in the future.
+var reESPNZone = regexp.MustCompile(` E[SD]T</pubDate>`)
+
 // parseFeed parses an RSS/Atom/RDF document; base resolves relative links.
 func parseFeed(data []byte, base string) ([]model.NewsItem, error) {
+	if u, err := url.Parse(base); err == nil && strings.HasSuffix(u.Hostname(), "espn.com") {
+		data = reESPNZone.ReplaceAll(data, []byte(time.Now().Format(" -0700")+"</pubDate>"))
+	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = false          // tolerate bare "&", unquoted attributes, sloppy nesting
 	dec.Entity = xml.HTMLEntity // &nbsp; &mdash; ... outside CDATA

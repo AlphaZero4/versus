@@ -56,7 +56,9 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 		case ch24 < 0:
 			sign = -1
 		}
-		score := 2.5*ch24 + 4*ch1 + 30*sentiment + sign*math.Min(15, 3*math.Log1p(velocity))
+		// Votes only. News sentiment is reported but not scored: a cheerful headline does
+		// not make an answer likelier ("shutdown begins" is bad news and a YES).
+		score := 2.5*ch24 + 4*ch1 + sign*math.Min(15, 3*math.Log1p(velocity))
 		score = round(clamp(score, -100, 100), 1)
 		dir := "NEUTRAL"
 		if score >= 15 {

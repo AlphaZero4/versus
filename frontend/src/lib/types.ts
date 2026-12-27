@@ -189,7 +189,7 @@ export interface Signal {
   voteVelocity: number; // votes / hour (24h)
   conviction: number; // avg stake of recent votes, 0..100 (0 = no votes)
   newsSentiment: number; // -1..1
-  score: number; // -100..100 composite
+  score: number; // -100..100, from vote momentum
   direction: SignalDirection;
   updatedAt: string;
 }

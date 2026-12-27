@@ -19,7 +19,7 @@ cd frontend && npm install && npm run dev
 | Setting | Default | What it does |
 |---|---|---|
 | `PORT` | `8787` | API port |
-| `DATA_DIR` | `data` (inside `backend/`) | Holds `votes.jsonl` (your votes, back it up), `sources.json` and `trends.json`. Not in git |
+| `DATA_DIR` | `data` (inside `backend/`) | Holds `votes.jsonl` (your votes, back it up), `my-sources.json` and `trends.json`. Not in git |
 | `DEMO=1` | off | Made-up crowd, odds and headlines, for showing the UI. Uses its own source list and saves no votes |
 
 ## Layout
@@ -38,7 +38,7 @@ cd frontend && npm install && npm run dev
 A new install starts with 88 free feeds that need no key: world news, US politics, business, central banks and regulators, crypto, technology, science, sport, film and TV, and India. Many publishers allow personal use only, so check their terms before you share Versus.
 
 - **In the UI:** open `/sources`. Add a preset, a whole group of presets, or a custom RSS, GDELT, JSON or webhook source. From there you can enable, disable, refresh or delete any source. Deleting or disabling a source removes its items.
-- **Config file:** `backend/data/sources.json`. Changes from the UI or API are saved here automatically.
+- **Config file:** `backend/data/my-sources.json`. Changes from the UI or API are saved here automatically.
 - **Your own scraper:** either expose a JSON endpoint and add a `json` source (Versus polls it), or push items to Versus:
   ```bash
   curl -X POST http://localhost:8787/api/sources/<source-id>/ingest \
@@ -47,9 +47,9 @@ A new install starts with 88 free feeds that need no key: world news, US politic
   ```
 - **A new source type:** add one Go file in `backend/internal/sources` that implements `Plugin` and calls `Register()` in `init()`. It shows up in the UI automatically.
 
-Every item is normalized before it is stored: tickers are detected, sentiment is scored, and the item is linked to related markets. That is how outside news feeds the signals.
+Every item is normalized before it is stored: tickers are detected, sentiment is scored, and the item is linked to related markets. Signals show that sentiment next to each question's odds.
 
-When several publishers report the same story, Versus shows it once with links to the others, and it counts once in the signals. Headlines are compared by the words they share, so a very differently worded report stays separate.
+When several publishers report the same story, Versus shows it once with links to the others, and it counts once in a signal's news sentiment. Headlines are compared by the words they share, so a very differently worded report stays separate. So do two headlines that differ in one word, because that word is often the country or company.
 
 ## Trends by location
 
@@ -80,6 +80,6 @@ Google requests for 15 minutes, doubling up to 2 hours. Collected topics and the
 
 ## Trading signals
 
-You get one signal per open market. Each signal reports the crowd probability, how many votes it rests on, its change over 1h and 24h, vote velocity, conviction (average stake), and the sentiment of related news. These combine into a score from −100 to 100 with a direction of BULLISH, BEARISH or NEUTRAL, tagged with the related tickers.
+You get one signal per open market. Each signal reports the crowd probability, how many votes it rests on, its change over 1h and 24h, vote velocity, conviction (average stake), and the sentiment of related news. The changes and the velocity make a score from −100 to 100 with a direction of BULLISH, BEARISH or NEUTRAL, tagged with the related tickers. Conviction and news sentiment are shown but not scored: a cheerful headline does not make an answer likelier.
 
 With few votes the score mostly repeats your own opinion: one 25-point vote on a quiet question is enough for BULLISH. Nobody has tested yet whether these signals predict anything. They are not financial advice.

@@ -16,10 +16,12 @@ Every item is normalised before it reaches the store. That covers a stable ID (`
 the category (the item's own, then the source's, then keyword inference), tickers, sentiment, and links to up to 3
 related markets. Pull sources are polled every `intervalSec` (default 600, min 30). A failed fetch sets
 `status: "error"` and `lastError` and keeps the old items. Disabling or deleting a source removes its items.
-An item without a usable date, or dated in the future, gets the time it was first seen.
+An item without a usable date, or dated in the future, gets the time it was first seen. On the first fetch after a
+start nobody knows that, so undated items are spaced an hour apart in the feed's order. A changed headline at the same
+address counts as a new item.
 
 Versus goes easy on the sites it reads. It runs at most 8 fetches at once, never two at a time from one site, and
-waits 5 seconds between them. A feed that has not changed is not downloaded again. When a site refuses (429, 403,
+waits 5 seconds between them. *Refresh* follows the same rules, so it may take a few seconds. A feed that has not changed is not downloaded again. When a site refuses (429, 403,
 503…), the source pauses for as long as the site asks, or doubles its interval up to 6 hours. `lastError` says when
 the next try is, and saving the source clears the pause.
 
@@ -43,11 +45,11 @@ curl -X POST localhost:8787/api/sources -H 'Content-Type: application/json' \
 # edit / disable / re-enable / delete  (kind is immutable)
 curl -X PATCH  localhost:8787/api/sources/<id> -d '{"intervalSec":300}'
 curl -X PATCH  localhost:8787/api/sources/<id> -d '{"enabled":false}'
-curl -X POST   localhost:8787/api/sources/<id>/refresh      # fetch now, returns the source with status
+curl -X POST   localhost:8787/api/sources/<id>/refresh      # fetch as soon as the site may be asked
 curl -X DELETE localhost:8787/api/sources/<id>
 ```
 
-**Config file**: sources live in `backend/data/sources.json` (`DATA_DIR` moves the folder). The file holds a JSON
+**Config file**: sources live in `backend/data/my-sources.json` (`DATA_DIR` moves the folder). The file holds a JSON
 array of `{id, name, kind, url, category, enabled, intervalSec, options, createdAt}`. Runtime status is never stored.
 If the file is missing it is recreated with every preset except the *Specialist* and *Your own scraper* groups.
 So to start over with the current presets, stop the server and delete the file.

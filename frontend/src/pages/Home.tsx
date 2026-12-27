@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, Clock, Flame, Newspaper, RefreshCw, ServerCrash, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 import { api, type MarketSort } from "../lib/api";
-import { compact, leadingOutcome, pct, timeUntil } from "../lib/format";
+import { compact, leadingOutcome, pct, plural, timeUntil } from "../lib/format";
 import type { CategoryInfo, Market, NewsItem, LiveTopic } from "../lib/types";
 import CategoryTabs from "../components/CategoryTabs";
 import MarketCard, { ChangeBadge } from "../components/MarketCard";
@@ -105,7 +105,7 @@ function Hero({ market: m }: { market: Market }) {
           )}
 
           <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-5 text-xs text-muted">
-            <span className="num">{compact(m.totalVotes)} votes</span>
+            <span className="num">{compact(m.totalVotes)} {plural(m.totalVotes, "vote")}</span>
             <span aria-hidden>·</span>
             <span className="num">{compact(m.volume24h)} in 24h</span>
             <span aria-hidden>·</span>

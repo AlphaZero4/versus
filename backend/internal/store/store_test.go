@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,6 +155,11 @@ func TestNewsKeepsItsFirstTime(t *testing.T) {
 	if got := s.News("", "", "", 0); len(got) != 1 || !got[0].PublishedAt.Equal(now.Add(-time.Hour)) || got[0].Summary != "updated" {
 		t.Errorf("got %+v", got)
 	}
+	n.Title = "The next release at the same address"
+	s.UpsertNews("a", []model.NewsItem{n})
+	if got := s.News("", "", "", 0); len(got) != 1 || !got[0].PublishedAt.Equal(now) {
+		t.Errorf("a new headline kept the old time: %+v", got)
+	}
 }
 
 func TestSignalCountsAStoryOnce(t *testing.T) {
@@ -167,10 +173,15 @@ func TestSignalCountsAStoryOnce(t *testing.T) {
 	add("a.com", "Fed officials signal two rate cuts in 2027", 2*time.Hour, 0.6)
 	add("b.com", "Fed officials signal two rate cuts for 2027", 3*time.Hour, 0.6)
 	add("c.com", "Officials at Fed signal two rate cuts in 2027", 4*time.Hour, 0.6)
+	signal := func() model.Signal {
+		all := s.Signals("", "")
+		return all[slices.IndexFunc(all, func(sig model.Signal) bool { return sig.MarketID == openMarket })]
+	}
+	if sig := signal(); sig.NewsSentiment != 0.6 || sig.Score != 0 || sig.Direction != "NEUTRAL" {
+		t.Errorf("good news and no votes: %+v; want the sentiment shown but no direction", sig)
+	}
 	add("d.com", "Payroll growth collapses to weakest level since the pandemic", time.Hour, -0.6)
-	for _, sig := range s.Signals("", "") {
-		if sig.MarketID == openMarket && sig.NewsSentiment != 0 {
-			t.Errorf("sentiment %v; one good and one bad story must cancel out, whoever repeats them", sig.NewsSentiment)
-		}
+	if sig := signal(); sig.NewsSentiment != 0 {
+		t.Errorf("sentiment %v; one good and one bad story must cancel out, whoever repeats them", sig.NewsSentiment)
 	}
 }

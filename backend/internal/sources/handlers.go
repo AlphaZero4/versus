@@ -221,15 +221,15 @@ func (m *Manager) handleDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRefresh fetches a pull source synchronously and returns its new status.
+// handleRefresh fetches a pull source as soon as its site may be asked and returns its status.
 func (m *Manager) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	m.mu.Lock()
 	st, ok := m.srcs[id]
 	var kind string
-	var enabled, waiting bool
+	var enabled bool
 	if ok {
-		kind, enabled, waiting = st.src.Kind, st.src.Enabled, time.Now().Before(st.notBefore)
+		kind, enabled = st.src.Kind, st.src.Enabled
 	}
 	m.mu.Unlock()
 	if !ok {
@@ -248,9 +248,7 @@ func (m *Manager) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "source is disabled")
 		return
 	}
-	if !waiting { // after a refusal, lastError says when the next try is
-		m.fetch(id)
-	}
+	m.refresh(r.Context(), id)
 	m.handleGet(w, r)
 }
 

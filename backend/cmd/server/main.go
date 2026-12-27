@@ -36,7 +36,8 @@ func main() {
 
 	var st *store.Store
 	var err error
-	cfg := filepath.Join(dir, "sources.json")
+	// Not sources.json: older commits track that name, so switching to one would overwrite the user's list.
+	cfg := filepath.Join(dir, "my-sources.json")
 	if demo {
 		cfg = filepath.Join(dir, "demo-sources.json")
 		sources.RegisterSample()

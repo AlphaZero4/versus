@@ -28,7 +28,8 @@ const Publisher = ({ report: r }: { report: NewsRef }) => (
 export default function NewsCard({ item, compact = false }: { item: NewsItem; compact?: boolean }) {
   const [imgOk, setImgOk] = useState(true);
   const showImage = !compact && !!item.imageUrl && imgOk;
-  const [first, ...others] = item.alsoIn;
+  const [first, ...others] = item.alsoIn; // oldest first
+  const earlier = !!first && Date.parse(first.publishedAt) < Date.parse(item.publishedAt);
 
   return (
     <article
@@ -73,10 +74,12 @@ export default function NewsCard({ item, compact = false }: { item: NewsItem; co
 
         {first && (
           <p className={`mt-1.5 text-xs text-muted ${compact ? "line-clamp-1" : "line-clamp-2"}`}>
-            First in <Publisher report={first} /> {timeAgo(first.publishedAt)}
+            {earlier ? "First in " : "Also in "}
+            <Publisher report={first} />
+            {earlier && ` ${timeAgo(first.publishedAt)}`}
             {others.map((r, i) => (
               <Fragment key={r.url}>
-                {i === 0 ? ", also in " : ", "}
+                {earlier && i === 0 ? ", also in " : ", "}
                 <Publisher report={r} />
               </Fragment>
             ))}
