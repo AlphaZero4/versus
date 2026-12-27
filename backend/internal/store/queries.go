@@ -82,7 +82,7 @@ func marketText(m model.Market) string {
 	return normalize(strings.Join(parts, " "))
 }
 
-func newsText(n model.NewsItem) string {
+func newsText(n *report) string {
 	parts := append([]string{n.Title, n.Summary, n.Source}, n.Tickers...)
 	return normalize(strings.Join(parts, " "))
 }
@@ -96,7 +96,7 @@ func hasTicker(list []string, t string) bool {
 	return false
 }
 
-func relatedTo(n model.NewsItem, m model.Market) bool {
+func relatedTo(n *report, m model.Market) bool {
 	for _, id := range n.RelatedMarketIDs {
 		if id == m.ID {
 			return true
@@ -110,18 +110,16 @@ func relatedTo(n model.NewsItem, m model.Market) bool {
 	return false
 }
 
-// relatedNews picks up to limit items (from all, newest first) linked to m.
-func relatedNews(m model.Market, all []model.NewsItem, limit int) []model.NewsItem {
-	out := make([]model.NewsItem, 0)
-	for _, n := range all {
-		if relatedTo(n, m) {
-			out = append(out, copyNews(n))
-			if len(out) == limit {
-				break
-			}
-		}
+// relatedNews returns the 20 newest stories linked to m.
+func (s *Store) relatedNews(m model.Market) []model.NewsItem {
+	return items(s.newsHits(func(r *report) int { return score(relatedTo(r, m)) }), 20)
+}
+
+func score(match bool) int {
+	if match {
+		return 1
 	}
-	return out
+	return 0
 }
 
 // ListMarkets filters by category and query (every token must match) and
@@ -157,6 +155,8 @@ func (s *Store) ListMarkets(category, q, sortBy string, limit int) []model.Marke
 			return a.Volume24h > b.Volume24h
 		})
 	}
+	open := func(ms *marketState) bool { return ms.m.Status == "open" }
+	sort.SliceStable(list, func(i, j int) bool { return open(list[i]) && !open(list[j]) }) // ended questions last
 	if limit <= 0 {
 		limit = 50
 	}
@@ -218,7 +218,7 @@ func (s *Store) MarketNews(id string) ([]model.NewsItem, error) {
 	if !ok {
 		return nil, notFound(id)
 	}
-	return relatedNews(ms.m, s.allNews(), 20), nil
+	return s.relatedNews(ms.m), nil
 }
 
 // News lists news newest first, filtered by category, query (every token must
@@ -230,23 +230,10 @@ func (s *Store) News(category, q, sourceID string, limit int) []model.NewsItem {
 		limit = 50
 	}
 	toks := tokens(q)
-	out := make([]model.NewsItem, 0)
-	for _, n := range s.allNews() {
-		if sourceID != "" && n.SourceID != sourceID {
-			continue
-		}
-		if !matchCategory(n.Category, category) {
-			continue
-		}
-		if len(toks) > 0 && countMatches(newsText(n), toks) < len(toks) {
-			continue
-		}
-		out = append(out, copyNews(n))
-		if len(out) == limit {
-			break
-		}
-	}
-	return out
+	return items(s.newsHits(func(r *report) int {
+		return score((sourceID == "" || r.SourceID == sourceID) && matchCategory(r.Category, category) &&
+			(len(toks) == 0 || countMatches(newsText(r), toks) == len(toks)))
+	}), limit)
 }
 
 // Trends lists trends (optionally by category), highest score first.
@@ -301,20 +288,9 @@ func (s *Store) Search(q string) model.SearchResults {
 		res.Markets = append(res.Markets, copyMarket(mh[i].ms.m))
 	}
 
-	type newsHit struct {
-		n     model.NewsItem
-		score int
-	}
-	var nh []newsHit
-	for _, n := range s.allNews() { // newest first; the stable sort keeps that order on ties
-		if c := countMatches(newsText(n), toks); c > 0 {
-			nh = append(nh, newsHit{n, c})
-		}
-	}
-	sort.SliceStable(nh, func(i, j int) bool { return nh[i].score > nh[j].score })
-	for i := 0; i < len(nh) && i < 20; i++ {
-		res.News = append(res.News, copyNews(nh[i].n))
-	}
+	nh := s.newsHits(func(r *report) int { return countMatches(newsText(r), toks) })
+	sort.SliceStable(nh, func(i, j int) bool { return nh[i].score > nh[j].score }) // ties stay newest first
+	res.News = items(nh, 20)
 
 	type trendHit struct {
 		t     model.Trend

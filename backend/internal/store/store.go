@@ -1,13 +1,16 @@
-// Package store is Versus's in-memory database: markets and their odds
-// history, users and votes, trends and news. Every exported method is safe for
-// concurrent use, returns deep copies, and never returns nil slices.
+// Package store holds Versus's data in memory: markets and their odds history,
+// users and votes, trends and news. Votes are also kept in a file (votes.go).
+// Every exported method is safe for concurrent use, returns deep copies, and
+// never returns nil slices.
 package store
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
 	"net/http"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -17,7 +20,10 @@ import (
 )
 
 const (
-	liquidity        = 5000.0 // initial liquidity weight spread over a market's outcomes
+	// Starting weight spread over a market's outcomes. With 500, one 100-point
+	// vote moves an even yes/no question to 58%.
+	liquidity        = 500.0
+	demoLiquidity    = 5000.0
 	maxNewsPerSource = 300
 	maxRecentStakes  = 50
 	historyHours     = 30 * 24
@@ -44,7 +50,7 @@ type marketState struct {
 	m       model.Market
 	weights []float64          // liquidity weight per outcome; p_i = w_i / Σw
 	history []model.PricePoint // ascending by T
-	stakes  []int              // stakes of the most recent votes (simulated + real)
+	stakes  []int              // stakes of the most recent votes
 	favored int                // simulator: outcome the crowd currently leans to
 	bias    float64            // simulator: chance a simulated vote goes to favored
 }
@@ -63,9 +69,13 @@ type Store struct {
 	order     []string // market ids in seed order
 	trends    []*trendState
 	users     map[string]*model.User
-	userVotes map[string][]model.Vote     // userID -> votes, oldest first
-	news      map[string][]model.NewsItem // sourceID -> items, newest first
+	userVotes map[string][]model.Vote // userID -> votes, oldest first
+	news      map[string][]*report    // sourceID -> items, newest first
 	voteSeq   int
+	votesFile *os.File // nil = votes are not kept
+
+	storyMu sync.Mutex // guards grouped, which readers fill in while holding only mu.RLock
+	grouped []story    // all news by story; nil = news changed since
 }
 
 var _ model.NewsSink = (*Store)(nil)
@@ -79,34 +89,95 @@ type Stats struct {
 	Users       int `json:"users"`
 }
 
-// New builds a store seeded with the demo markets, trends and users. It starts
-// with no news: news only arrives through the sources manager (UpsertNews).
-func New(now time.Time) *Store {
-	now = now.UTC()
-	s := &Store{
+// New builds the real store: every question starts at even odds, and votes are
+// kept in the file votesPath ("" = in memory only). News only arrives through
+// the sources manager (UpsertNews).
+func New(now time.Time, votesPath string) (*Store, error) {
+	s := newStore(now)
+	for _, m := range seed.Questions() {
+		ms := s.addMarket(m, liquidity, now)
+		ms.history = []model.PricePoint{{T: ms.m.CreatedAt, P: currentP(ms.m)}}
+	}
+	if votesPath != "" {
+		if err := s.openVotes(votesPath); err != nil {
+			return nil, err
+		}
+	}
+	s.refresh(now)
+	return s, nil
+}
+
+// refresh brings the 24-hour figures up to date and closes questions that ended.
+func (s *Store) refresh(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ms := range s.markets {
+		ms.m.Volume24h = 0
+		ms.m.Change24h = ms.changeSince(refIndex(ms.m), 24*time.Hour, now)
+		ms.closeIfEnded(now)
+	}
+	for _, votes := range s.userVotes {
+		for _, v := range votes {
+			if now.Sub(v.CreatedAt) < 24*time.Hour {
+				s.markets[v.MarketID].m.Volume24h++
+			}
+		}
+	}
+}
+
+func (ms *marketState) closeIfEnded(now time.Time) {
+	if ms.m.Status == "open" && !now.Before(ms.m.EndDate) {
+		ms.m.Status = "closed"
+	}
+}
+
+// Run calls refresh every minute until ctx is done.
+func (s *Store) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			s.refresh(now.UTC())
+		}
+	}
+}
+
+func newStore(now time.Time) *Store {
+	return &Store{
 		rng:       rand.New(rand.NewSource(now.UnixNano())),
 		markets:   map[string]*marketState{},
 		order:     []string{},
 		users:     map[string]*model.User{},
 		userVotes: map[string][]model.Vote{},
-		news:      map[string][]model.NewsItem{},
+		news:      map[string][]*report{},
 	}
+}
+
+func (s *Store) addMarket(m model.Market, liquidity float64, now time.Time) *marketState {
+	ms := &marketState{m: copyMarket(m)}
+	normaliseMarket(&ms.m, now)
+	for _, o := range ms.m.Outcomes {
+		ms.weights = append(ms.weights, o.Probability*liquidity)
+	}
+	s.markets[ms.m.ID] = ms
+	s.order = append(s.order, ms.m.ID)
+	return ms
+}
+
+// NewDemo builds a store full of made-up activity: odds history, votes, search
+// topics and users. RunSimulator keeps it moving. Nothing in it is saved.
+func NewDemo(now time.Time) *Store {
+	now = now.UTC()
+	s := newStore(now)
 	for _, m := range seed.Markets(now) {
-		if m.ID == "" || len(m.Outcomes) == 0 || s.markets[m.ID] != nil {
-			continue
-		}
-		ms := &marketState{m: copyMarket(m)}
-		normaliseMarket(&ms.m, now)
-		ms.weights = make([]float64, len(ms.m.Outcomes))
-		for i, o := range ms.m.Outcomes {
-			ms.weights[i] = o.Probability * liquidity
-		}
+		ms := s.addMarket(m, demoLiquidity, now)
 		ms.favored = s.rng.Intn(len(ms.weights))
 		ms.bias = 0.15 + 0.25*s.rng.Float64()
 		s.synthHistory(ms, now)
 		ms.m.Change24h = ms.changeSince(refIndex(ms.m), 24*time.Hour, now)
-		s.markets[ms.m.ID] = ms
-		s.order = append(s.order, ms.m.ID)
 	}
 	for _, t := range seed.Trends(now) {
 		tc := copyTrend(t)
@@ -172,10 +243,8 @@ func (ms *marketState) recompute() {
 }
 
 // applyVote adds stake to an outcome's liquidity weight and records the side
-// effects (counters, conviction, history, change24h). It returns the outcome's
-// probability just before the vote.
-func (ms *marketState) applyVote(idx, stake int, now time.Time) float64 {
-	before := ms.m.Outcomes[idx].Probability
+// effects (counters, conviction, history, change24h).
+func (ms *marketState) applyVote(idx, stake int, now time.Time) {
 	ms.weights[idx] += float64(stake)
 	ms.recompute()
 	ms.m.Outcomes[idx].Votes++
@@ -187,7 +256,6 @@ func (ms *marketState) applyVote(idx, stake int, now time.Time) float64 {
 	}
 	ms.appendHistory(now)
 	ms.m.Change24h = ms.changeSince(refIndex(ms.m), 24*time.Hour, now)
-	return before
 }
 
 // Market returns one market.
@@ -220,7 +288,7 @@ func (s *Store) Stats() Stats {
 // ---------- model.NewsSink ----------
 
 // UpsertNews stores items for a source, deduplicated by item ID (a newer copy
-// replaces the old one), keeping the newest maxNewsPerSource items.
+// replaces the old one but keeps its time), keeping the newest maxNewsPerSource.
 func (s *Store) UpsertNews(sourceID string, items []model.NewsItem) {
 	if sourceID == "" || len(items) == 0 {
 		return
@@ -233,27 +301,30 @@ func (s *Store) UpsertNews(sourceID string, items []model.NewsItem) {
 		idx[n.ID] = i
 	}
 	for _, n := range items {
-		c := copyNews(n)
-		c.SourceID = sourceID
-		c.PublishedAt = c.PublishedAt.UTC()
-		if c.ID == "" {
-			c.ID = c.URL
+		n.SourceID = sourceID
+		n.PublishedAt = n.PublishedAt.UTC()
+		if n.ID == "" {
+			n.ID = n.URL
 		}
-		if c.ID == "" {
+		if n.ID == "" {
 			continue
 		}
-		if i, ok := idx[c.ID]; ok {
-			cur[i] = c
+		if i, ok := idx[n.ID]; ok {
+			if first := cur[i].PublishedAt; first.Before(n.PublishedAt) {
+				n.PublishedAt = first // undated items arrive stamped "now" on every fetch
+			}
+			cur[i] = newReport(n)
 			continue
 		}
-		idx[c.ID] = len(cur)
-		cur = append(cur, c)
+		idx[n.ID] = len(cur)
+		cur = append(cur, newReport(n))
 	}
-	sortNews(cur)
+	sort.SliceStable(cur, func(i, j int) bool { return newer(cur[i], cur[j]) })
 	if len(cur) > maxNewsPerSource {
-		cur = append([]model.NewsItem(nil), cur[:maxNewsPerSource]...)
+		cur = append([]*report(nil), cur[:maxNewsPerSource]...)
 	}
 	s.news[sourceID] = cur
+	s.grouped = nil
 }
 
 // RemoveSourceNews drops every item a source produced.
@@ -261,6 +332,7 @@ func (s *Store) RemoveSourceNews(sourceID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.news, sourceID)
+	s.grouped = nil
 }
 
 // SourceNewsCount reports how many items a source currently has stored.
@@ -279,37 +351,6 @@ func (s *Store) MarketsSnapshot() []model.Market {
 		out = append(out, copyMarket(s.markets[id].m))
 	}
 	return out
-}
-
-// allNews merges every source's items (deduplicated by ID), newest first.
-// The items share slices with the store: copy before handing them out.
-func (s *Store) allNews() []model.NewsItem {
-	total := 0
-	for _, items := range s.news {
-		total += len(items)
-	}
-	out := make([]model.NewsItem, 0, total)
-	seen := make(map[string]bool, total)
-	for _, items := range s.news {
-		for _, n := range items {
-			if seen[n.ID] {
-				continue
-			}
-			seen[n.ID] = true
-			out = append(out, n)
-		}
-	}
-	sortNews(out)
-	return out
-}
-
-func sortNews(items []model.NewsItem) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if !items[i].PublishedAt.Equal(items[j].PublishedAt) {
-			return items[i].PublishedAt.After(items[j].PublishedAt)
-		}
-		return items[i].ID < items[j].ID
-	})
 }
 
 // ---------- copy & math helpers ----------
@@ -333,6 +374,7 @@ func copyNews(n model.NewsItem) model.NewsItem {
 	c := n
 	c.Tickers = cloneStrings(n.Tickers)
 	c.RelatedMarketIDs = cloneStrings(n.RelatedMarketIDs)
+	c.AlsoIn = []model.NewsRef{}
 	return c
 }
 

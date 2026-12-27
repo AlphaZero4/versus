@@ -105,12 +105,13 @@ export default function Search() {
   const trendHits = results?.trends ?? [];
   const total = markets.length + news.length + trendHits.length;
 
-  const tabs: { id: Tab; label: string; count: number }[] = [
+  const allTabs: { id: Tab; label: string; count: number }[] = [
     { id: "all", label: "All", count: total },
     { id: "markets", label: "Markets", count: markets.length },
     { id: "news", label: "News", count: news.length },
     { id: "trends", label: "Trends", count: trendHits.length },
   ];
+  const tabs = allTabs.filter((t) => t.id !== "trends" || t.count > 0); // sample topics exist in demo mode only
 
   const trendChips = (
     <div className="flex flex-wrap gap-2">
@@ -144,7 +145,7 @@ export default function Search() {
           type="search"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Search markets, news, trends…"
+          placeholder="Search markets and news…"
           aria-label="Search"
           autoFocus
           className="h-14 w-full rounded-2xl border border-line bg-surface pl-12 pr-12 text-lg text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/70 focus:ring-4 focus:ring-accent/15 [&::-webkit-search-cancel-button]:hidden"
@@ -167,12 +168,14 @@ export default function Search() {
       {!query ? (
         /* ---------- empty query: discovery ---------- */
         <>
-          <section className="flex flex-col gap-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted">
-              <Flame size={15} className="text-warn" /> Trending searches
-            </h2>
-            {trends.length > 0 ? trendChips : <ChipSkeleton />}
-          </section>
+          {trends.length > 0 && (
+            <section className="flex flex-col gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted">
+                <Flame size={15} className="text-warn" /> Popular topics
+              </h2>
+              {trendChips}
+            </section>
+          )}
           <section className="flex flex-col gap-3">
             <SectionHeader title="Popular markets" action={<HeaderLink to="/">All markets</HeaderLink>} />
             {popular.length > 0 ? (
@@ -199,13 +202,15 @@ export default function Search() {
           <SearchX size={36} className="text-muted" aria-hidden="true" />
           <div>
             <p className="text-lg font-semibold">No results for “{query}”</p>
-            <p className="mt-1 text-sm text-muted">Try a broader keyword, a ticker like BTC-USD, or one of these:</p>
+            <p className="mt-1 text-sm text-muted">Try a broader keyword or a ticker like BTC-USD.</p>
+            <InterestLink query={query} />
           </div>
           {trends.length > 0 && <div className="flex justify-center">{trendChips}</div>}
         </div>
       ) : (
         /* ---------- results ---------- */
         <div className="flex min-w-0 flex-col gap-5">
+          <InterestLink query={query} />
           <div className="-mx-1 overflow-x-auto px-1">
             <div role="tablist" className="flex min-w-max gap-1 border-b border-line">
               {tabs.map((t) => (
@@ -349,13 +354,11 @@ function EmptyTab({ what, query }: { what: string; query: string }) {
   );
 }
 
-function ChipSkeleton() {
+function InterestLink({ query }: { query: string }) {
   return (
-    <div className="flex flex-wrap gap-2" aria-hidden="true">
-      {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} className="h-8 animate-pulse rounded-full bg-surface-2" style={{ width: `${70 + ((i * 37) % 60)}px` }} />
-      ))}
-    </div>
+    <Link to={`/trends?q=${encodeURIComponent(query)}`} className="text-sm text-accent hover:underline">
+      See interest in “{query}” over time
+    </Link>
   );
 }
 

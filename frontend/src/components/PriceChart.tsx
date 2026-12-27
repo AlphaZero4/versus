@@ -202,9 +202,10 @@ export default function PriceChart({
                   );
                 }}
               />
+              {/* Steps, because the odds hold still between votes. */}
               {binary && series[0] ? (
                 <Area
-                  type="monotone"
+                  type="stepAfter"
                   dataKey={series[0].key}
                   name={series[0].o.label}
                   stroke="#22c55e"
@@ -219,7 +220,7 @@ export default function PriceChart({
                 series.map((s) => (
                   <Line
                     key={s.key}
-                    type="monotone"
+                    type="stepAfter"
                     dataKey={s.key}
                     name={s.o.label}
                     stroke={s.color}

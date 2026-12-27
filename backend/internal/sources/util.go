@@ -9,9 +9,12 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -22,11 +25,57 @@ const (
 	maxFetchBody = 10 << 20 // 10 MB
 )
 
-// httpGet fetches rawURL and returns the body of a 2xx response.
-func httpGet(ctx context.Context, c *http.Client, rawURL string, headers map[string]string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+// StatusError is a non-2xx answer from an upstream.
+type StatusError struct {
+	Code       int
+	Status     string
+	RetryAfter time.Duration // how long the upstream asked us to wait; 0 = not said
+}
+
+func (e *StatusError) Error() string { return "HTTP " + e.Status }
+
+// HTTPGet fetches rawURL and returns the body of a 2xx response; any other
+// status is a *StatusError.
+func HTTPGet(ctx context.Context, c *http.Client, rawURL string, headers map[string]string) ([]byte, error) {
+	body, _, err := httpGet(ctx, c, rawURL, headers)
+	return body, err
+}
+
+// feedCache holds every feed's last answer (URL and credentials -> cachedFeed).
+var feedCache sync.Map
+
+type cachedFeed struct {
+	etag, modified string
+	body           []byte
+}
+
+// getFeed is HTTPGet for feeds that are polled: when nothing changed, the site
+// can answer with an empty "304 Not Modified" instead of sending the file again.
+func getFeed(ctx context.Context, c *http.Client, rawURL string, headers map[string]string) ([]byte, error) {
+	key := rawURL + "\n" + headers["Authorization"]
+	var old cachedFeed
+	if v, ok := feedCache.Load(key); ok {
+		old = v.(cachedFeed)
+	}
+	headers["If-None-Match"], headers["If-Modified-Since"] = old.etag, old.modified
+	body, h, err := httpGet(ctx, c, rawURL, headers)
+	var se *StatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotModified && old.body != nil {
+		return old.body, nil
+	}
 	if err != nil {
 		return nil, err
+	}
+	if n := (cachedFeed{h.Get("ETag"), h.Get("Last-Modified"), body}); n.etag != "" || n.modified != "" {
+		feedCache.Store(key, n)
+	}
+	return body, nil
+}
+
+func httpGet(ctx context.Context, c *http.Client, rawURL string, headers map[string]string) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", userAgent)
 	for k, v := range headers {
@@ -36,21 +85,51 @@ func httpGet(ctx context.Context, c *http.Client, rawURL string, headers map[str
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return nil, fmt.Errorf("HTTP %s", resp.Status)
+		return nil, nil, &StatusError{resp.StatusCode, resp.Status, retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBody+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(body) > maxFetchBody {
-		return nil, fmt.Errorf("response larger than %d MB", maxFetchBody>>20)
+		return nil, nil, fmt.Errorf("response larger than %d MB", maxFetchBody>>20)
 	}
-	return body, nil
+	return body, resp.Header, nil
+}
+
+// retryAfter reads a Retry-After header: seconds, or a date.
+func retryAfter(v string, now time.Time) time.Duration {
+	if sec, err := strconv.Atoi(v); err == nil {
+		return time.Duration(min(max(sec, 0), 86400)) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return min(max(t.Sub(now), 0), 24*time.Hour)
+	}
+	return 0
+}
+
+// WriteFile replaces path atomically (temp file + rename), creating its folder
+// if needed. Only the owner can read it: sources may hold API keys.
+func WriteFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // requireHTTPURL validates a pull source's URL.
@@ -172,6 +251,7 @@ var timeLayouts = []string{
 	"2006-01-02 15:04:05Z07:00",
 	"2006-01-02 15:04:05 -0700",
 	"2006-01-02 15:04:05",
+	"20060102T150405Z", // GDELT
 	"2 Jan 2006 15:04:05 -0700",
 	"2 Jan 2006 15:04 -0700",
 	"2 Jan 2006 15:04:05 MST",

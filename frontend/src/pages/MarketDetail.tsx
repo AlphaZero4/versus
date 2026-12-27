@@ -212,7 +212,9 @@ export default function MarketDetail() {
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="h-4 w-4" aria-hidden />
               Ends {fmtDate(m.endDate)}
-              <span className="text-muted/70">({timeUntil(m.endDate)})</span>
+              {timeUntil(m.endDate) !== fmtDate(m.endDate) && (
+                <span className="text-muted/70">({timeUntil(m.endDate)})</span>
+              )}
             </span>
             <span className="inline-flex items-center gap-1">
               24h <ChangeBadge value={m.change24h} />

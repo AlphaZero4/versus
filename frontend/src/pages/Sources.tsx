@@ -17,9 +17,10 @@ import { compact } from "../lib/format";
 import type { DataSource, SourceKind, SourcePreset } from "../lib/types";
 import AddSourcePanel from "../components/sources/AddSourcePanel";
 import SourceRow from "../components/sources/SourceRow";
-import { Toast, btn, btnPrimary, errMsg, type ToastMsg } from "../components/sources/ui";
+import { Toast, btn, btnPrimary, errMsg, inputCls, type ToastMsg } from "../components/sources/ui";
 
 const POLL_MS = 5000;
+const SHORT_LIST = 10;
 
 function StatTile({
   icon: Icon,
@@ -57,6 +58,8 @@ export default function Sources() {
   const [metaError, setMetaError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [justAdded, setJustAdded] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [showAll, setShowAll] = useState(false);
 
   const mounted = useRef(false);
   const gen = useRef(0); // bumped by local mutations so in-flight (stale) polls are dropped
@@ -165,15 +168,20 @@ export default function Sources() {
     [upsert, notify, isPull],
   );
 
-  const sorted = useMemo(
-    () =>
-      sources
-        ? [...sources].sort(
-            (a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0) || a.name.localeCompare(b.name),
-          )
-        : null,
-    [sources],
+  /** Just added, then failing, then newest first. */
+  const sorted = useMemo(() => {
+    const rank = (s: DataSource) => (s.id === justAdded ? 0 : s.status === "error" ? 1 : 2);
+    return sources
+      ? [...sources].sort(
+          (a, b) => rank(a) - rank(b) || Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.name.localeCompare(b.name),
+        )
+      : null;
+  }, [sources, justAdded]);
+  const text = filter.trim().toLowerCase();
+  const matching = (sorted ?? []).filter((s) =>
+    `${s.name} ${s.kind} ${s.category ?? ""} ${s.url ?? ""} ${s.status}`.toLowerCase().includes(text),
   );
+  const shown = showAll || text ? matching : matching.slice(0, SHORT_LIST);
 
   const stats = useMemo(() => {
     const list = sources ?? [];
@@ -266,6 +274,17 @@ export default function Sources() {
           </span>
         </div>
 
+        {stats.total > SHORT_LIST && (
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Find a source by name, category, website or status"
+            aria-label="Find a source"
+            className={inputCls}
+          />
+        )}
+
         {listError && (
           <div className="flex flex-col gap-2 rounded-xl border border-no/30 bg-no/10 px-3 py-2 text-sm text-no sm:flex-row sm:items-center sm:justify-between">
             <span className="flex min-w-0 items-start gap-2">
@@ -310,19 +329,27 @@ export default function Sources() {
             </button>
           </div>
         ) : (
-          <ul className="space-y-3">
-            {sorted.map((s) => (
-              <SourceRow
-                key={s.id}
-                source={s}
-                kind={kindMap.get(s.kind)}
-                highlight={s.id === justAdded}
-                onChange={upsert}
-                onDeleted={remove}
-                notify={notify}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="space-y-3">
+              {shown.map((s) => (
+                <SourceRow
+                  key={s.id}
+                  source={s}
+                  kind={kindMap.get(s.kind)}
+                  highlight={s.id === justAdded}
+                  onChange={upsert}
+                  onDeleted={remove}
+                  notify={notify}
+                />
+              ))}
+            </ul>
+            {matching.length === 0 && <p className="card p-6 text-center text-sm text-muted">No source matches “{filter}”.</p>}
+            {!text && stats.total > SHORT_LIST && (
+              <button type="button" className={`${btn} w-full`} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "Show fewer" : `Show all ${stats.total} sources`}
+              </button>
+            )}
+          </>
         )}
       </section>
 

@@ -22,11 +22,12 @@ const maxBodyBytes = 1 << 20
 // Server serves the Versus REST API.
 type Server struct {
 	st      *store.Store
+	demo    bool // the UI warns that votes and odds are made up
 	started time.Time
 }
 
 // New returns an API server backed by st.
-func New(st *store.Store) *Server { return &Server{st: st, started: time.Now()} }
+func New(st *store.Store, demo bool) *Server { return &Server{st, demo, time.Now()} }
 
 // Register adds every core route to mux.
 func (s *Server) Register(mux *http.ServeMux) {
@@ -50,6 +51,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":    "ok",
+		"demo":      s.demo,
 		"time":      time.Now().UTC(),
 		"uptimeSec": int(time.Since(s.started).Seconds()),
 		"stats":     s.st.Stats(),
@@ -136,7 +138,7 @@ func (s *Server) signals(w http.ResponseWriter, r *http.Request) {
 
 var csvHeader = []string{
 	"updated_at", "market_id", "question", "category", "tickers", "outcome", "probability",
-	"change_1h_pp", "change_24h_pp", "vote_velocity", "conviction", "news_sentiment", "score", "direction",
+	"change_1h_pp", "change_24h_pp", "vote_velocity", "conviction", "news_sentiment", "score", "direction", "votes",
 }
 
 func (s *Server) signalsCSV(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +166,7 @@ func (s *Server) signalsCSV(w http.ResponseWriter, r *http.Request) {
 			ff(sg.NewsSentiment, 3),
 			ff(sg.Score, 1),
 			sg.Direction,
+			strconv.Itoa(sg.Votes),
 		})
 	}
 	cw.Flush()

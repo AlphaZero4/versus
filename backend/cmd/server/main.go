@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"versus/internal/api"
 	"versus/internal/sources"
 	"versus/internal/store"
+	"versus/internal/trends"
 )
 
 func envOr(key, def string) string {
@@ -26,26 +28,43 @@ func envOr(key, def string) string {
 
 func main() {
 	port := envOr("PORT", "8787")
-	cfg := envOr("SOURCES_CONFIG", "data/sources.json") // relative to backend/
+	dir := envOr("DATA_DIR", "data") // votes, sources and trends; relative to backend/
+	demo := os.Getenv("DEMO") == "1"
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	st := store.New(time.Now())
+	var st *store.Store
+	var err error
+	cfg := filepath.Join(dir, "sources.json")
+	if demo {
+		cfg = filepath.Join(dir, "demo-sources.json")
+		sources.RegisterSample()
+		st = store.NewDemo(time.Now())
+	} else if st, err = store.New(time.Now().UTC(), filepath.Join(dir, "votes.jsonl")); err != nil {
+		log.Fatalf("votes: %v", err)
+	}
 	mgr, err := sources.NewManager(st, cfg)
 	if err != nil {
 		log.Fatalf("sources: %v", err)
 	}
 	mux := http.NewServeMux()
-	api.New(st).Register(mux)
+	api.New(st, demo).Register(mux)
 	mgr.RegisterRoutes(mux)
+	tr := trends.New(filepath.Join(dir, "trends.json"))
+	tr.RegisterRoutes(mux)
 
-	ln, err := net.Listen("tcp", ":"+port)
+	ln, err := net.Listen("tcp", "127.0.0.1:"+port) // this computer only: there is no login
 	if err != nil {
 		log.Fatalf("listen: %v", err)
 	}
-	go st.RunSimulator(ctx)
+	if demo {
+		go st.RunSimulator(ctx)
+	} else {
+		go st.Run(ctx)
+	}
 	go mgr.Start(ctx)
+	go tr.Start(ctx)
 
 	srv := &http.Server{
 		Handler:           api.WithMiddleware(mux),
@@ -53,7 +72,7 @@ func main() {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
-	log.Printf("Versus API listening on :%s", port)
+	log.Printf("Versus API on http://localhost:%s (demo: %v)", port, demo)
 
 	select {
 	case err := <-errCh:

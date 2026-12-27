@@ -4,6 +4,7 @@ import Home from "./pages/Home";
 import MarketDetail from "./pages/MarketDetail";
 import Search from "./pages/Search";
 import Explore from "./pages/Explore";
+import Trends from "./pages/Trends";
 import Signals from "./pages/Signals";
 import Sources from "./pages/Sources";
 import Portfolio from "./pages/Portfolio";
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="market/:id" element={<MarketDetail />} />
         <Route path="search" element={<Search />} />
         <Route path="explore" element={<Explore />} />
+        <Route path="trends" element={<Trends />} />
         <Route path="signals" element={<Signals />} />
         <Route path="sources" element={<Sources />} />
         <Route path="portfolio" element={<Portfolio />} />

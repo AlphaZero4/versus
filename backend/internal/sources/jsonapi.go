@@ -20,7 +20,9 @@ const jsonMaxItems = 100
 // web scraper, or APIs such as NewsAPI/GNews. Field names are auto-detected.
 type jsonPlugin struct{ client *http.Client }
 
-func init() { Register(&jsonPlugin{client: &http.Client{Timeout: httpTimeout}}) }
+func newJSONPlugin() *jsonPlugin { return &jsonPlugin{client: &http.Client{Timeout: httpTimeout}} }
+
+func init() { Register(newJSONPlugin()) }
 
 func (p *jsonPlugin) Kind() model.SourceKind {
 	opt := func(key, label, placeholder, help string) model.SourceField {
@@ -48,7 +50,7 @@ func (p *jsonPlugin) Kind() model.SourceKind {
 func (p *jsonPlugin) Validate(src model.DataSource) error { return requireHTTPURL(src.URL) }
 
 func (p *jsonPlugin) Fetch(ctx context.Context, src model.DataSource) ([]model.NewsItem, error) {
-	body, err := httpGet(ctx, p.client, src.URL, map[string]string{
+	body, err := getFeed(ctx, p.client, src.URL, map[string]string{
 		"Accept":        "application/json",
 		"Authorization": src.Options["authHeader"],
 	})

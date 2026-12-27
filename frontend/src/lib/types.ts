@@ -59,7 +59,7 @@ export interface User {
   displayName: string;
   points: number;
   votesCount: number;
-  accuracy: number; // 0..1
+  accuracy: number; // 0..1, settled questions only (0 = none yet)
 }
 
 export interface VoteResponse {
@@ -76,6 +76,13 @@ export interface VoteWithMarket extends Vote {
 
 // ---------- Discovery ----------
 
+/** Another publisher's report of the same story. */
+export interface NewsRef {
+  source: string;
+  url: string;
+  publishedAt: string;
+}
+
 export interface NewsItem {
   id: string;
   sourceId: string; // DataSource.id that produced it
@@ -89,6 +96,7 @@ export interface NewsItem {
   sentiment: number; // -1..1
   tickers: string[];
   relatedMarketIds: string[];
+  alsoIn: NewsRef[]; // other publishers with this story, first report first
 }
 
 export interface Trend {
@@ -99,6 +107,55 @@ export interface Trend {
   change24h: number; // percent
   sparkline: number[]; // 24 points
   relatedMarketIds: string[];
+}
+
+/** A place with trending searches: country (IN), region (IN-KA) or US metro (501). */
+export interface TrendLocation {
+  code: string;
+  name: string;
+  group: string;
+}
+
+/** One trending Google search. */
+export interface LiveTopic {
+  title: string;
+  traffic: number; // approximate searches, a lower bound
+  first: number; // traffic when the server first saw it; lower than traffic = rising
+  startedAt: string;
+  news: { title: string; url: string; source: string }[];
+}
+
+export interface LiveTrends {
+  location: TrendLocation;
+  updatedAt: string;
+  stale: boolean; // last refresh failed; topics are older
+  topics: LiveTopic[];
+}
+
+/** Daily Wikipedia page views for the article matching a search. */
+export interface TrendInterest {
+  query: string;
+  lang: string;
+  title: string; // "" = nothing found
+  url: string;
+  matches: { title: string; description: string | null }[];
+  points: { date: string; views: number; spike: boolean; ratio: number }[]; // ratio: vs previous 7-day average
+}
+
+export interface TopItem {
+  title: string;
+  lang: string;
+  url: string;
+  views: number;
+  ratio: number; // vs the day before; 0 = unknown
+  new: boolean; // not on the previous day's list, so ratio is a lower bound
+}
+
+/** A country's most-read Wikipedia articles on one day. */
+export interface TopRead {
+  country: string;
+  date: string; // "" = not published for this country
+  items: TopItem[];
 }
 
 export interface SearchResults {
@@ -126,10 +183,11 @@ export interface Signal {
   outcomeId: string;
   outcomeLabel: string;
   probability: number; // 0..1
+  votes: number; // all votes the odds rest on
   change1h: number; // percentage points
   change24h: number; // percentage points
   voteVelocity: number; // votes / hour (24h)
-  conviction: number; // avg stake of recent votes, 0..100
+  conviction: number; // avg stake of recent votes, 0..100 (0 = no votes)
   newsSentiment: number; // -1..1
   score: number; // -100..100 composite
   direction: SignalDirection;
@@ -143,7 +201,7 @@ export type SourceStatus = "idle" | "ok" | "error" | "disabled";
 export interface DataSource {
   id: string;
   name: string;
-  kind: string; // plugin kind: "sample" | "rss" | "json" | "webhook" | ...
+  kind: string; // plugin kind: "rss" | "gdelt" | "json" | "webhook" | ...
   url?: string;
   category?: string; // default category for items ("" = auto-detect)
   enabled: boolean;
@@ -186,6 +244,7 @@ export interface SourceKind {
 }
 
 export interface SourcePreset {
+  group: string;
   name: string;
   kind: string;
   url?: string;

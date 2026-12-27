@@ -33,7 +33,7 @@ var (
 )
 
 // builtinOrder controls the order of Kinds() (the UI's kind picker).
-var builtinOrder = map[string]int{"rss": 1, "json": 2, "webhook": 3, "sample": 4}
+var builtinOrder = map[string]int{"rss": 1, "gdelt": 2, "json": 3, "webhook": 4, "sample": 5}
 
 // Register makes a plugin available. Call it from an init function.
 // It panics on an empty or duplicate kind (like database/sql.Register).

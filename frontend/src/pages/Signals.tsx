@@ -25,6 +25,7 @@ type SortKey =
   | "market"
   | "outcome"
   | "probability"
+  | "votes"
   | "change1h"
   | "change24h"
   | "voteVelocity"
@@ -335,7 +336,7 @@ export default function Signals() {
       {/* table */}
       <div className="card min-w-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] border-collapse text-sm">
+          <table className="w-full min-w-[1160px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-line bg-surface-2 text-[11px] uppercase tracking-wider text-muted">
                 <Th k="market" sort={sort} onSort={toggleSort} align="left" sticky>
@@ -346,6 +347,9 @@ export default function Signals() {
                 </Th>
                 <Th k="probability" sort={sort} onSort={toggleSort}>
                   Prob
+                </Th>
+                <Th k="votes" sort={sort} onSort={toggleSort}>
+                  Votes
                 </Th>
                 <Th k="change1h" sort={sort} onSort={toggleSort}>
                   Δ1h
@@ -375,14 +379,14 @@ export default function Signals() {
               {signals === null ? (
                 Array.from({ length: 8 }, (_, i) => (
                   <tr key={i} className="border-b border-line/60">
-                    <td colSpan={11} className="px-3 py-3">
+                    <td colSpan={12} className="px-3 py-3">
                       <div className="h-5 animate-pulse rounded bg-surface-2/70" />
                     </td>
                   </tr>
                 ))
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-3 py-12 text-center text-sm text-muted">
+                  <td colSpan={12} className="px-3 py-12 text-center text-sm text-muted">
                     {error ? `Couldn't load signals: ${error}` : "No signals match these filters."}
                   </td>
                 </tr>
@@ -392,7 +396,7 @@ export default function Signals() {
                     key={`${s.marketId}:${s.outcomeId}`}
                     className="group border-b border-line/60 last:border-0 hover:bg-surface-2"
                   >
-                    <td className="sticky left-0 z-10 max-w-[300px] bg-surface px-3 py-2.5 group-hover:bg-surface-2">
+                    <td className="sticky left-0 z-10 min-w-[220px] max-w-[300px] bg-surface px-3 py-2.5 group-hover:bg-surface-2">
                       <Link
                         to={`/market/${encodeURIComponent(s.marketId)}`}
                         className="line-clamp-2 font-medium leading-snug text-ink hover:text-accent"
@@ -408,6 +412,7 @@ export default function Signals() {
                       </span>
                     </td>
                     <td className="num px-3 py-2.5 text-right font-semibold">{pct(s.probability, 1)}</td>
+                    <td className="num px-3 py-2.5 text-right text-ink/90">{compact(s.votes)}</td>
                     <td className={`num px-3 py-2.5 text-right ${tone(s.change1h)}`}>{signed(s.change1h)}pp</td>
                     <td className={`num px-3 py-2.5 text-right ${tone(s.change24h)}`}>{signed(s.change24h)}pp</td>
                     <td className="num px-3 py-2.5 text-right text-ink/90">
@@ -469,7 +474,8 @@ export default function Signals() {
         )}
       </div>
 
-      <p className="text-xs text-muted">Signals blend crowd vote momentum with news sentiment. Not financial advice.</p>
+      <p className="text-xs text-muted">Signals blend vote momentum with news sentiment, and odds with few votes behind them say little. Not financial
+        advice.</p>
     </div>
   );
 }

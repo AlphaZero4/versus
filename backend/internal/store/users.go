@@ -42,20 +42,21 @@ func (s *Store) ensureUser(id string) *model.User {
 	return u
 }
 
-// userCopy returns a copy of u. For users who voted here, Accuracy is the
-// share of their votes currently "in the money" (odds above the entry price).
+// userCopy returns a copy of u. Accuracy is the share of their votes on settled
+// questions that were right. Odds alone cannot tell: a vote raises its own odds.
 func (s *Store) userCopy(u *model.User) model.User {
 	c := *u
-	if votes := s.userVotes[u.ID]; len(votes) > 0 {
-		wins := 0
-		for _, v := range votes {
-			if ms, ok := s.markets[v.MarketID]; ok {
-				if i := outcomeIndex(ms.m, v.OutcomeID); i >= 0 && ms.m.Outcomes[i].Probability > v.ProbabilityAtVote {
-					wins++
-				}
+	settled, right := 0, 0
+	for _, v := range s.userVotes[u.ID] {
+		if m := s.markets[v.MarketID].m; m.Status == "resolved" {
+			settled++
+			if m.ResolvedOutcomeID == v.OutcomeID {
+				right++
 			}
 		}
-		c.Accuracy = round(float64(wins)/float64(len(votes)), 3)
+	}
+	if settled > 0 {
+		c.Accuracy = round(float64(right)/float64(settled), 3)
 	}
 	return c
 }
@@ -80,6 +81,7 @@ func (s *Store) Vote(marketID string, req model.VoteRequest) (model.VoteResponse
 	if !ok {
 		return model.VoteResponse{}, notFound(marketID)
 	}
+	ms.closeIfEnded(now)
 	if ms.m.Status != "open" {
 		return model.VoteResponse{}, errorf(http.StatusConflict, "market is %s", ms.m.Status)
 	}
@@ -100,21 +102,30 @@ func (s *Store) Vote(marketID string, req model.VoteRequest) (model.VoteResponse
 		return model.VoteResponse{}, errorf(http.StatusBadRequest, "stake must be between 1 and %d", limit)
 	}
 
-	before := ms.applyVote(idx, req.Stake, now)
-	u.Points -= req.Stake
-	u.VotesCount++
-	s.voteSeq++
 	v := model.Vote{
-		ID:                fmt.Sprintf("v-%d-%d", now.UnixMilli(), s.voteSeq),
+		ID:                fmt.Sprintf("v-%d-%d", now.UnixMilli(), s.voteSeq+1),
 		MarketID:          marketID,
 		OutcomeID:         req.OutcomeID,
 		UserID:            uid,
 		Stake:             req.Stake,
-		ProbabilityAtVote: before,
+		ProbabilityAtVote: ms.m.Outcomes[idx].Probability,
 		CreatedAt:         now,
 	}
-	s.userVotes[uid] = append(s.userVotes[uid], v)
+	if err := s.saveVote(v); err != nil {
+		return model.VoteResponse{}, errorf(http.StatusInternalServerError, "vote not counted, it could not be saved: %v", err)
+	}
+	s.count(ms, idx, v)
 	return model.VoteResponse{Market: copyMarket(ms.m), Vote: v, User: s.userCopy(u)}, nil
+}
+
+// count applies a vote to the odds, the user's points and their list of votes.
+func (s *Store) count(ms *marketState, idx int, v model.Vote) {
+	ms.applyVote(idx, v.Stake, v.CreatedAt)
+	u := s.ensureUser(v.UserID)
+	u.Points -= v.Stake
+	u.VotesCount++
+	s.voteSeq++
+	s.userVotes[v.UserID] = append(s.userVotes[v.UserID], v)
 }
 
 // UserVotes returns a user's votes enriched with their markets, newest first.

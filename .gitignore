@@ -4,3 +4,4 @@ dist/
 *.log
 backend/bin/
 .env*
+backend/data/

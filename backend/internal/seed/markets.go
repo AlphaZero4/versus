@@ -34,6 +34,20 @@ func Markets(now time.Time) []model.Market {
 	return out
 }
 
+// Questions returns the same questions with nothing made up: their real calendar
+// end dates, even odds and no votes.
+func Questions() []model.Market {
+	out := Markets(authoredOn)
+	for i := range out {
+		m := &out[i]
+		m.CreatedAt, m.TotalVotes, m.Volume24h, m.Trending = authoredOn, 0, 0, false
+		for j := range m.Outcomes {
+			m.Outcomes[j].Votes, m.Outcomes[j].Probability = 0, 1/float64(len(m.Outcomes))
+		}
+	}
+	return out
+}
+
 func (s marketSpec) build(now time.Time, rng *rand.Rand) model.Market {
 	jitter := time.Duration(rng.Intn(12*60)) * time.Minute
 	m := model.Market{

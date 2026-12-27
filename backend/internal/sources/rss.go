@@ -24,7 +24,7 @@ func (p *rssPlugin) Kind() model.SourceKind {
 	return model.SourceKind{
 		Kind:        "rss",
 		Label:       "RSS / Atom feed",
-		Description: "Polls any RSS 2.0, Atom or RDF feed: news sites (The Verge, Washington Post, BBC …), blogs, Substack, Google News, subreddits (.rss).",
+		Description: "Polls any RSS 2.0, Atom or RDF feed: news sites (The Verge, Washington Post, BBC …), blogs, Substack, subreddits (.rss).",
 		Pull:        true,
 		Fields: []model.SourceField{{
 			Key:         "url",
@@ -39,7 +39,7 @@ func (p *rssPlugin) Kind() model.SourceKind {
 func (p *rssPlugin) Validate(src model.DataSource) error { return requireHTTPURL(src.URL) }
 
 func (p *rssPlugin) Fetch(ctx context.Context, src model.DataSource) ([]model.NewsItem, error) {
-	body, err := httpGet(ctx, p.client, src.URL, map[string]string{
+	body, err := getFeed(ctx, p.client, src.URL, map[string]string{
 		"Accept": "application/rss+xml, application/atom+xml, application/rdf+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5",
 	})
 	if err != nil {

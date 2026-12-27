@@ -130,8 +130,12 @@ func (s *Store) History(id, rng string) ([]model.PricePoint, error) {
 	}
 	pts := ms.history
 	if d > 0 {
-		cutoff := time.Now().Add(-d)
-		pts = pts[sort.Search(len(pts), func(i int) bool { return !pts[i].T.Before(cutoff) }):]
+		cutoff := time.Now().UTC().Add(-d)
+		first := sort.Search(len(pts), func(i int) bool { return !pts[i].T.Before(cutoff) })
+		if first > 0 { // the odds that held when the range begins, or a quiet week would show nothing
+			start := model.PricePoint{T: cutoff, P: pts[first-1].P}
+			pts = append([]model.PricePoint{start}, pts[first:]...)
+		}
 	}
 	return downsample(pts, maxSeriesPoints), nil
 }

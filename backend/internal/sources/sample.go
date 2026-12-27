@@ -8,16 +8,18 @@ import (
 	"versus/internal/seed"
 )
 
-// samplePlugin serves the built-in demo headlines so the app works offline.
+// samplePlugin serves made-up headlines, so demo mode works offline.
 type samplePlugin struct{}
 
-func init() { Register(samplePlugin{}) }
+// RegisterSample adds the sample feed. Only demo mode calls it: made-up
+// headlines must never mix with real ones.
+func RegisterSample() { Register(samplePlugin{}) }
 
 func (samplePlugin) Kind() model.SourceKind {
 	return model.SourceKind{
 		Kind:        "sample",
 		Label:       "Sample feed (demo)",
-		Description: "Built-in demo headlines so Versus works offline. Disable it once real sources are flowing.",
+		Description: "Made-up headlines, so demo mode works offline.",
 		Pull:        true,
 		Fields:      []model.SourceField{},
 	}
