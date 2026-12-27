@@ -73,7 +73,7 @@ type User struct {
 	DisplayName string  `json:"displayName"`
 	Points      int     `json:"points"`
 	VotesCount  int     `json:"votesCount"`
-	Accuracy    float64 `json:"accuracy"` // 0..1
+	Accuracy    float64 `json:"accuracy"` // 0..1, settled questions only (0 = none yet)
 }
 
 // VoteWithMarket is a user's vote enriched for the portfolio page.
@@ -100,6 +100,14 @@ type NewsItem struct {
 	Sentiment        float64   `json:"sentiment"` // -1..1
 	Tickers          []string  `json:"tickers"`
 	RelatedMarketIDs []string  `json:"relatedMarketIds"`
+	AlsoIn           []NewsRef `json:"alsoIn"` // other publishers with the same story, first report first
+}
+
+// NewsRef points to another publisher's report of the same story.
+type NewsRef struct {
+	Source      string    `json:"source"`
+	URL         string    `json:"url"`
+	PublishedAt time.Time `json:"publishedAt"`
 }
 
 // Trend is a trending search topic.
@@ -139,12 +147,13 @@ type Signal struct {
 	OutcomeID     string    `json:"outcomeId"`
 	OutcomeLabel  string    `json:"outcomeLabel"`
 	Probability   float64   `json:"probability"`   // 0..1
+	Votes         int       `json:"votes"`         // all votes the odds rest on
 	Change1h      float64   `json:"change1h"`      // percentage points
 	Change24h     float64   `json:"change24h"`     // percentage points
 	VoteVelocity  float64   `json:"voteVelocity"`  // votes / hour (24h)
-	Conviction    float64   `json:"conviction"`    // avg stake of recent votes, 0..100
+	Conviction    float64   `json:"conviction"`    // avg stake of recent votes, 0..100 (0 = no votes)
 	NewsSentiment float64   `json:"newsSentiment"` // -1..1
-	Score         float64   `json:"score"`         // -100..100 composite
+	Score         float64   `json:"score"`         // -100..100, from vote momentum
 	Direction     string    `json:"direction"`     // BULLISH | BEARISH | NEUTRAL
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
@@ -203,6 +212,7 @@ type SourceKind struct {
 
 // SourcePreset is a one-click source suggestion (The Verge, Washington Post, ...).
 type SourcePreset struct {
+	Group    string            `json:"group"`
 	Name     string            `json:"name"`
 	Kind     string            `json:"kind"`
 	URL      string            `json:"url,omitempty"`

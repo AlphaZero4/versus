@@ -2,7 +2,9 @@ package sources
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -79,6 +81,7 @@ func newTestManager(t *testing.T, sink *fakeSink, initial string) (*Manager, htt
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.gap = 0
 	mux := http.NewServeMux()
 	m.RegisterRoutes(mux)
 	return m, mux, path
@@ -138,9 +141,7 @@ func TestBootstrapDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := readConfig(t, path)
-	eq(t, "default count", len(cfg), 4)
-	for _, c := range cfg {
+	for _, c := range readConfig(t, path) {
 		if _, ok := c["status"]; ok {
 			t.Error("runtime status must not be persisted")
 		}
@@ -148,11 +149,17 @@ func TestBootstrapDefaults(t *testing.T) {
 	mux := http.NewServeMux()
 	m.RegisterRoutes(mux)
 	list := decode[[]model.DataSource](t, call(t, mux, "GET", "/api/sources", nil, nil), 200)
-	eq(t, "first", list[0].Name, "Sample feed")
-	eq(t, "sample interval", list[0].IntervalSec, 300)
+	eq(t, "first", list[0].Name, "BBC World")
+	eq(t, "category", list[0].Category, "World")
 	eq(t, "status", list[0].Status, "idle")
-	eq(t, "verge", list[1].URL, "https://www.theverge.com/rss/index.xml")
-	eq(t, "wapo category", list[3].Category, "Economy")
+	if len(list) < 80 {
+		t.Errorf("only %d default sources", len(list))
+	}
+	for _, s := range list {
+		if s.Kind == "sample" || s.Kind == "gdelt" || strings.Contains(s.URL, "localhost") {
+			t.Errorf("%s must not be on by default", s.Name)
+		}
+	}
 
 	// Reloading keeps the same IDs.
 	m2, err := NewManager(newFakeSink(), path)
@@ -164,14 +171,11 @@ func TestBootstrapDefaults(t *testing.T) {
 	}
 }
 
-func TestShippedConfigLoadsUnchanged(t *testing.T) {
-	shipped, err := os.ReadFile("../../data/sources.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, _, path := newTestManager(t, newFakeSink(), string(shipped))
-	eq(t, "sources", len(m.srcs), 4)
-	if after, _ := os.ReadFile(path); !bytes.Equal(after, shipped) {
+func TestValidConfigLoadsUnchanged(t *testing.T) {
+	const cfg = `[{"id":"a","name":"A","kind":"rss","url":"https://ex.com/feed","enabled":true,"intervalSec":600,"createdAt":"2026-11-05T00:00:00Z"}]`
+	m, _, path := newTestManager(t, newFakeSink(), cfg)
+	eq(t, "sources", len(m.srcs), 1)
+	if after, _ := os.ReadFile(path); string(after) != cfg {
 		t.Error("a valid config must not be rewritten on load")
 	}
 }
@@ -183,14 +187,21 @@ func TestKindsAndPresets(t *testing.T) {
 	for _, k := range kinds {
 		names = append(names, k.Kind)
 	}
-	eq(t, "kinds", strings.Join(names, ","), "rss,json,webhook,sample")
+	eq(t, "kinds", strings.Join(names, ","), "rss,gdelt,json,webhook")
 	presets := decode[[]model.SourcePreset](t, call(t, h, "GET", "/api/sources/presets", nil, nil), 200)
-	if len(presets) < 12 || presets[0].Name != "The Verge" || presets[len(presets)-1].Kind != "webhook" {
-		t.Errorf("unexpected presets %+v", presets)
-	}
+	seen := map[string]bool{}
 	for _, p := range presets {
-		if p.Note == "" {
-			t.Errorf("preset %q has no note", p.Name)
+		plugin, ok := Get(p.Kind)
+		if !ok || p.Group == "" || seen[p.Name] || p.URL != "" && seen[p.URL] {
+			t.Errorf("preset %q: unknown kind, no group, or a duplicate", p.Name)
+			continue
+		}
+		seen[p.Name], seen[p.URL] = true, true
+		if err := plugin.Validate(model.DataSource{Name: p.Name, Kind: p.Kind, URL: p.URL, Options: p.Options}); err != nil {
+			t.Errorf("preset %q: %v", p.Name, err)
+		}
+		if p.Category != "" && canonicalCategory(p.Category) != p.Category {
+			t.Errorf("preset %q: category %q", p.Name, p.Category)
 		}
 	}
 }
@@ -353,3 +364,235 @@ func TestJSONSourceFetchAndRefresh(t *testing.T) {
 	}
 	eq(t, "items kept", got.ItemCount, 1)
 }
+
+const testFeed = `<rss><channel><item><title>Fed holds rates</title><link>https://ex.com/fed</link></item></channel></rss>`
+
+func addFeed(t *testing.T, h http.Handler, name, url string) model.DataSource {
+	t.Helper()
+	return decode[model.DataSource](t, call(t, h, "POST", "/api/sources", map[string]any{"name": name, "kind": "rss", "url": url}, nil), 201)
+}
+
+func getSource(t *testing.T, h http.Handler, id string) model.DataSource {
+	t.Helper()
+	return decode[model.DataSource](t, call(t, h, "GET", "/api/sources/"+id, nil, nil), 200)
+}
+
+func TestUnchangedFeedIsNotSentAgain(t *testing.T) {
+	var full, unchanged int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			unchanged++
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full++
+		w.Header().Set("ETag", `"v1"`)
+		io.WriteString(w, testFeed)
+	}))
+	defer srv.Close()
+	sink := newFakeSink()
+	m, h, _ := newTestManager(t, sink, "[]")
+	src := addFeed(t, h, "Feed", srv.URL)
+	m.bg.Wait()
+	// Disabling drops the items, so they must come back although the site says "not modified".
+	call(t, h, "PATCH", "/api/sources/"+src.ID, map[string]any{"enabled": false}, nil)
+	call(t, h, "PATCH", "/api/sources/"+src.ID, map[string]any{"enabled": true}, nil)
+	m.bg.Wait()
+	if got := getSource(t, h, src.ID); got.Status != "ok" || got.ItemCount != 1 || full != 1 || unchanged != 1 {
+		t.Errorf("%+v, %d full and %d unchanged answers; want 1 item, 1 and 1", got, full, unchanged)
+	}
+}
+
+func TestUndatedItemsAreNotAllBreakingNews(t *testing.T) {
+	titles := []string{"b", "a"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "<rss><channel>")
+		for _, s := range titles {
+			fmt.Fprintf(w, "<item><title>%s</title><link>https://ex.com/%s</link></item>", s, s)
+		}
+		io.WriteString(w, "</channel></rss>")
+	}))
+	defer srv.Close()
+	sink := newFakeSink()
+	m, h, _ := newTestManager(t, sink, "[]")
+	src := addFeed(t, h, "Feed", srv.URL)
+	m.bg.Wait()
+	titles = []string{"c", "b", "a"}
+	age := map[string]time.Duration{}
+	for _, it := range sink.items(src.ID) {
+		age[it.Title] = time.Since(it.PublishedAt).Round(time.Hour)
+	}
+	call(t, h, "POST", "/api/sources/"+src.ID+"/refresh", nil, nil)
+	for _, it := range sink.items(src.ID) {
+		if it.Title == "c" {
+			age["c"] = time.Since(it.PublishedAt).Round(time.Hour)
+		}
+	}
+	if age["b"] != 0 || age["a"] != time.Hour || age["c"] != 0 {
+		t.Errorf("ages %v; want the first batch an hour apart, and later items new", age)
+	}
+}
+
+func TestBacksOffWhenRefused(t *testing.T) {
+	calls, status, retry := 0, http.StatusTooManyRequests, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", retry)
+		w.WriteHeader(status)
+		io.WriteString(w, testFeed)
+	}))
+	defer srv.Close()
+	m, h, _ := newTestManager(t, newFakeSink(), "[]")
+	src := addFeed(t, h, "Feed", srv.URL)
+	m.bg.Wait()
+	st := m.srcs[src.ID]
+	eq(t, "first pause", st.wait, defaultInterval*time.Second)
+
+	got := decode[model.DataSource](t, call(t, h, "POST", "/api/sources/"+src.ID+"/refresh", nil, nil), 200)
+	if calls != 1 || !strings.Contains(got.LastError, "429") || !strings.Contains(got.LastError, "next try after") {
+		t.Errorf("refresh during the pause: %d requests, %q; want no new request and the time of the next one", calls, got.LastError)
+	}
+
+	again := func() {
+		st.lastAttempt, st.notBefore = time.Time{}, time.Time{}
+		m.pollDue()
+		m.bg.Wait()
+	}
+	again()
+	eq(t, "second pause", st.wait, 2*defaultInterval*time.Second)
+	retry = "50000"
+	again()
+	eq(t, "pause the site asked for", st.wait, 50000*time.Second)
+	status, retry = http.StatusOK, ""
+	again()
+	if st.wait != 0 || !st.notBefore.IsZero() || st.src.Status != "ok" {
+		t.Errorf("after a success: wait %v, status %s", st.wait, st.src.Status)
+	}
+
+	// Being offline is not a refusal: keep the normal rhythm.
+	srv.Close()
+	again()
+	if st.src.Status != "error" || st.wait != 0 {
+		t.Errorf("after a network error: status %s, wait %v", st.src.Status, st.wait)
+	}
+}
+
+func TestOneRequestPerSiteAtATime(t *testing.T) {
+	var mu sync.Mutex
+	now, most, calls := 0, 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		now++
+		calls++
+		most = max(most, now)
+		mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+		mu.Lock()
+		now--
+		mu.Unlock()
+		io.WriteString(w, testFeed)
+	}))
+	defer srv.Close()
+	m, h, _ := newTestManager(t, newFakeSink(), "[]")
+	for _, p := range []string{"/a", "/b", "/c", "/d"} {
+		addFeed(t, h, p, srv.URL+p)
+	}
+	m.bg.Wait()
+	if most != 1 || calls != 4 {
+		t.Errorf("%d requests at once, %d in total; want 1 and 4", most, calls)
+	}
+
+	m.gap = time.Hour
+	e := addFeed(t, h, "/e", srv.URL+"/e")
+	m.bg.Wait()
+	addFeed(t, h, "/f", srv.URL+"/f")
+	m.bg.Wait()
+	call(t, h, "POST", "/api/sources/"+e.ID+"/refresh", nil, nil)
+	m.bg.Wait()
+	eq(t, "requests while the site rests", calls, 5)
+	clear(m.free)
+	m.pollDue()
+	m.bg.Wait()
+	eq(t, "the refresh gets its turn later", m.srcs[e.ID].lastAttempt.IsZero(), false)
+}
+
+func TestRefreshKeepsTheFetchLimit(t *testing.T) {
+	var mu sync.Mutex
+	now, most := 0, 0
+	m, h, _ := newTestManager(t, newFakeSink(), "[]")
+	var refreshes sync.WaitGroup
+	for range maxFetches + 6 { // each server is its own site
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			now++
+			most = max(most, now)
+			mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			mu.Lock()
+			now--
+			mu.Unlock()
+			io.WriteString(w, testFeed)
+		}))
+		defer srv.Close()
+		id := addFeed(t, h, "Feed", srv.URL).ID
+		refreshes.Add(1)
+		go func() {
+			defer refreshes.Done()
+			call(t, h, "POST", "/api/sources/"+id+"/refresh", nil, nil)
+		}()
+	}
+	refreshes.Wait()
+	m.bg.Wait()
+	eq(t, "most fetches at once", most, maxFetches)
+}
+
+func TestDeleteWhileFetching(t *testing.T) {
+	started, release := make(chan bool), make(chan bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		started <- true
+		<-release
+		io.WriteString(w, testFeed)
+	}))
+	defer srv.Close()
+	sink := newFakeSink()
+	m, h, _ := newTestManager(t, sink, "[]")
+	src := addFeed(t, h, "Feed", srv.URL)
+	<-started
+	refreshed := make(chan int)
+	go func() { refreshed <- call(t, h, "POST", "/api/sources/"+src.ID+"/refresh", nil, nil).Code }()
+	time.Sleep(10 * time.Millisecond) // let it start waiting; it answers 404 either way
+	call(t, h, "DELETE", "/api/sources/"+src.ID, nil, nil)
+	release <- true
+	if code := <-refreshed; code != 404 {
+		t.Errorf("refresh of a deleted source = %d, want 404", code)
+	}
+	m.bg.Wait()
+	eq(t, "items of a deleted source", sink.SourceNewsCount(src.ID), 0)
+}
+
+func TestGDELTItems(t *testing.T) {
+	p, _ := Get("gdelt")
+	var asked string
+	g := &gdeltPlugin{json: &jsonPlugin{client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = r.URL.String()
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
+			`{"articles":[{"url":"https://ex.com/a","title":"Rates held","seendate":"20261227T101500Z","socialimage":"https://ex.com/a.jpg","domain":"ex.com"}]}`))}, nil
+	})}}}
+	src := model.DataSource{Kind: "gdelt", Options: map[string]string{"query": `"interest rates" sourcelang:english`}}
+	items, err := g.Fetch(context.Background(), src)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%v, %v", items, err)
+	}
+	eq(t, "publisher", items[0].Source, "ex.com")
+	eq(t, "time", items[0].PublishedAt, time.Date(2026, 12, 27, 10, 15, 0, 0, time.UTC))
+	if !strings.HasPrefix(asked, gdeltAPI) || !strings.Contains(asked, "query=%22interest+rates%22+sourcelang%3Aenglish") {
+		t.Errorf("asked %s", asked)
+	}
+	if p.Validate(model.DataSource{}) == nil {
+		t.Error("search words must be required")
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

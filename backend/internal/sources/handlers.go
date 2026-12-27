@@ -117,9 +117,7 @@ func (m *Manager) handleCreate(w http.ResponseWriter, r *http.Request) {
 	out := m.snapshotLocked(st)
 	m.mu.Unlock()
 
-	if src.Enabled && p.Kind().Pull {
-		m.fetchAsync(src.ID)
-	}
+	m.pollDue()
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -156,6 +154,7 @@ func (m *Manager) handlePatch(w http.ResponseWriter, r *http.Request) {
 		next.Enabled != cur.Enabled || !maps.Equal(next.Options, cur.Options)
 	if relevant {
 		st.version++ // in-flight fetches with the old config are discarded
+		st.lastAttempt, st.wait, st.notBefore = time.Time{}, 0, time.Time{}
 	}
 	switch {
 	case !next.Enabled:
@@ -173,9 +172,7 @@ func (m *Manager) handlePatch(w http.ResponseWriter, r *http.Request) {
 	out := m.snapshotLocked(st)
 	m.mu.Unlock()
 
-	if next.Enabled && known && p.Kind().Pull && relevant {
-		m.fetchAsync(id)
-	}
+	m.pollDue()
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -224,7 +221,7 @@ func (m *Manager) handleDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRefresh fetches a pull source synchronously and returns its new status.
+// handleRefresh fetches a pull source as soon as its site may be asked and returns its status.
 func (m *Manager) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	m.mu.Lock()
@@ -251,8 +248,7 @@ func (m *Manager) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "source is disabled")
 		return
 	}
-	// Detached from the request so a client disconnect doesn't record "context canceled".
-	m.fetch(m.baseContext(), id)
+	m.refresh(r.Context(), id)
 	m.handleGet(w, r)
 }
 

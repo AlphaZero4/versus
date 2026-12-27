@@ -7,6 +7,9 @@ export const pct = (p: number, digits = 0) => `${(p * 100).toFixed(digits)}%`;
 export const compact = (n: number) =>
   new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+/** (1, "vote") -> "vote", (2, "vote") -> "votes" */
+export const plural = (n: number, word: string) => (n === 1 ? word : `${word}s`);
+
 /** 3.21 -> "+3.2", -1 -> "-1.0" */
 export const signed = (n: number, digits = 1) => `${n > 0 ? "+" : ""}${n.toFixed(digits)}`;
 

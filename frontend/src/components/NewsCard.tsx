@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, BarChart3 } from "lucide-react";
-import type { NewsItem } from "../lib/types";
+import type { NewsItem, NewsRef } from "../lib/types";
 import { timeAgo } from "../lib/format";
 import SentimentBadge from "./SentimentBadge";
 
@@ -13,9 +13,23 @@ const prettify = (id: string) =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 
+const Publisher = ({ report: r }: { report: NewsRef }) => (
+  <a
+    href={r.url}
+    target="_blank"
+    rel="noreferrer"
+    title={new Date(r.publishedAt).toLocaleString()}
+    className="font-medium text-ink/80 hover:text-accent"
+  >
+    {r.source}
+  </a>
+);
+
 export default function NewsCard({ item, compact = false }: { item: NewsItem; compact?: boolean }) {
   const [imgOk, setImgOk] = useState(true);
   const showImage = !compact && !!item.imageUrl && imgOk;
+  const [first, ...others] = item.alsoIn; // oldest first
+  const earlier = !!first && Date.parse(first.publishedAt) < Date.parse(item.publishedAt);
 
   return (
     <article
@@ -57,6 +71,20 @@ export default function NewsCard({ item, compact = false }: { item: NewsItem; co
         </a>
 
         {!compact && item.summary && <p className="mt-1.5 line-clamp-2 text-sm text-muted">{item.summary}</p>}
+
+        {first && (
+          <p className={`mt-1.5 text-xs text-muted ${compact ? "line-clamp-1" : "line-clamp-2"}`}>
+            {earlier ? "First in " : "Also in "}
+            <Publisher report={first} />
+            {earlier && ` ${timeAgo(first.publishedAt)}`}
+            {others.map((r, i) => (
+              <Fragment key={r.url}>
+                {earlier && i === 0 ? ", also in " : ", "}
+                <Publisher report={r} />
+              </Fragment>
+            ))}
+          </p>
+        )}
 
         <div className={`flex flex-wrap items-center gap-1.5 ${compact ? "mt-2" : "mt-3"}`}>
           <SentimentBadge value={item.sentiment} />

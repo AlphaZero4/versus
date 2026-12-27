@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, Clock, Flame, Newspaper, RefreshCw, ServerCrash, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 import { api, type MarketSort } from "../lib/api";
-import { compact, leadingOutcome, pct, signed, timeUntil } from "../lib/format";
-import type { CategoryInfo, Market, NewsItem, Trend } from "../lib/types";
+import { compact, leadingOutcome, pct, plural, timeUntil } from "../lib/format";
+import type { CategoryInfo, Market, NewsItem, LiveTopic } from "../lib/types";
 import CategoryTabs from "../components/CategoryTabs";
 import MarketCard, { ChangeBadge } from "../components/MarketCard";
 import NewsCard from "../components/NewsCard";
 import PriceChart from "../components/PriceChart";
 import { outcomeColor } from "../components/ProbabilityBar";
-import Sparkline from "../components/Sparkline";
 
 const SORTS: { id: MarketSort; label: string; icon: LucideIcon }[] = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -106,7 +105,7 @@ function Hero({ market: m }: { market: Market }) {
           )}
 
           <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-5 text-xs text-muted">
-            <span className="num">{compact(m.totalVotes)} votes</span>
+            <span className="num">{compact(m.totalVotes)} {plural(m.totalVotes, "vote")}</span>
             <span aria-hidden>·</span>
             <span className="num">{compact(m.volume24h)} in 24h</span>
             <span aria-hidden>·</span>
@@ -192,7 +191,8 @@ export default function Home() {
   const [featured, setFeatured] = useState<Market | null>(null);
   const featuredId = useRef<string | null>(null);
   const [news, setNews] = useState<NewsItem[] | null>(null);
-  const [trends, setTrends] = useState<Trend[] | null>(null);
+  const [trends, setTrends] = useState<LiveTopic[] | null>(null);
+  const [trendsError, setTrendsError] = useState<string | null>(null);
 
   useEffect(() => {
     api.categories().then(setCategories).catch(() => {});
@@ -265,12 +265,14 @@ export default function Home() {
           if (alive) setNews((prev) => prev ?? []);
         });
       api
-        .trends()
+        .liveTrends("IN")
         .then((t) => {
-          if (alive) setTrends([...t].sort((a, b) => b.score - a.score).slice(0, 6));
+          if (alive) setTrends(t.topics.slice(0, 6));
         })
-        .catch(() => {
-          if (alive) setTrends((prev) => prev ?? []);
+        .catch((e: unknown) => {
+          if (!alive) return;
+          setTrends((prev) => prev ?? []);
+          setTrendsError(errMsg(e));
         });
     };
     load();
@@ -380,7 +382,10 @@ export default function Home() {
         <section className="card p-4">
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
             <TrendingUp className="h-4 w-4 text-accent" aria-hidden />
-            Trending searches
+            Trending searches in India
+            <Link to="/trends" className="ml-auto text-xs font-normal text-accent hover:underline">
+              All places
+            </Link>
           </h2>
           {trends === null ? (
             <div className="space-y-2">
@@ -389,25 +394,18 @@ export default function Home() {
               ))}
             </div>
           ) : trends.length === 0 ? (
-            <p className="text-xs text-muted">No trends yet.</p>
+            <p className="text-xs text-muted">{trendsError ?? "Nothing is trending right now."}</p>
           ) : (
             <ol className="-mx-2 space-y-0.5">
               {trends.map((t, i) => (
-                <li key={t.id}>
+                <li key={t.title}>
                   <Link
-                    to={`/search?q=${encodeURIComponent(t.keyword)}`}
+                    to={`/trends?q=${encodeURIComponent(t.title)}`}
                     className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-surface-2"
                   >
                     <span className="num w-4 text-xs text-muted">{i + 1}</span>
-                    <span className="min-w-0 flex-1 truncate">{t.keyword}</span>
-                    <Sparkline data={t.sparkline} width={44} height={16} className="shrink-0" />
-                    <span
-                      className={`num w-12 shrink-0 text-right text-xs font-semibold ${
-                        t.change24h >= 0 ? "text-yes" : "text-no"
-                      }`}
-                    >
-                      {signed(t.change24h, 0)}%
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <span className="num shrink-0 text-xs text-muted">{compact(t.traffic)}+</span>
                   </Link>
                 </li>
               ))}

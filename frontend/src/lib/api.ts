@@ -2,6 +2,7 @@ import type {
   CategoryInfo,
   DataSource,
   DataSourceInput,
+  LiveTrends,
   Market,
   NewsItem,
   PricePoint,
@@ -9,17 +10,20 @@ import type {
   Signal,
   SourceKind,
   SourcePreset,
+  TopRead,
   Trend,
+  TrendInterest,
+  TrendLocation,
   User,
   VoteRequest,
   VoteResponse,
   VoteWithMarket,
 } from "./types";
 
-/** Relative base — in dev, Vite proxies /api to the Go server on localhost:8787. */
+/** Relative base — in dev, Vite proxies /api to the Go server on port 8787. */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "/api";
 /** Absolute origin of the Go API, for things used outside the browser (curl examples, scrapers). */
-export const API_DIRECT: string = import.meta.env.VITE_API_DIRECT ?? "http://localhost:8787";
+export const API_DIRECT: string = import.meta.env.VITE_API_DIRECT ?? "http://127.0.0.1:8787";
 
 export type MarketSort = "trending" | "volume" | "new" | "ending";
 export type HistoryRange = "1d" | "1w" | "1m" | "all";
@@ -59,7 +63,7 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
 const body = (data: unknown): RequestInit => ({ body: JSON.stringify(data) });
 
 export const api = {
-  health: () => http<{ status: string; time: string }>("/health"),
+  health: () => http<{ status: string; demo: boolean; time: string }>("/health"),
 
   // Markets & voting
   categories: () => http<CategoryInfo[]>("/categories"),
@@ -74,6 +78,10 @@ export const api = {
 
   // Discovery
   trends: (p: { category?: string } = {}) => http<Trend[]>(`/trends${qs(p)}`),
+  trendLocations: () => http<TrendLocation[]>("/trends/locations"),
+  liveTrends: (geo: string) => http<LiveTrends>(`/trends/live${qs({ geo })}`),
+  topRead: (geo: string) => http<TopRead>(`/trends/top${qs({ geo })}`),
+  trendInterest: (p: { q: string; title?: string; lang?: string; days: number }) => http<TrendInterest>(`/trends/interest${qs(p)}`),
   news: (p: { category?: string; q?: string; sourceId?: string; limit?: number } = {}) =>
     http<NewsItem[]>(`/news${qs(p)}`),
   search: (q: string) => http<SearchResults>(`/search${qs({ q })}`),

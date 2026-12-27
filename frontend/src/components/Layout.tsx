@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Coins, Compass, Database, LayoutGrid, Search, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Coins, Database, LayoutGrid, Newspaper, Search, Wallet, TrendingUp, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
 import { compact } from "../lib/format";
 import type { User } from "../lib/types";
@@ -9,7 +9,8 @@ import LiveTicker from "./LiveTicker";
 
 const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: "/", label: "Markets", icon: LayoutGrid, end: true },
-  { to: "/explore", label: "Explore", icon: Compass },
+  { to: "/explore", label: "News", icon: Newspaper },
+  { to: "/trends", label: "Trends", icon: TrendingUp },
   { to: "/signals", label: "Signals", icon: Activity },
   { to: "/sources", label: "Sources", icon: Database },
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
@@ -39,6 +40,26 @@ export default function Layout() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [user, setUser] = useState<User | null>(null);
+  const [demo, setDemo] = useState(false);
+
+  // Asked on every page change, and again until it answers: made-up odds must not show without the banner.
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+    const ask = () => {
+      api
+        .health()
+        .then((h) => alive && setDemo(h.demo))
+        .catch(() => {
+          if (alive) timer = window.setTimeout(ask, 3000);
+        });
+    };
+    ask();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [location.pathname]);
 
   // Keep the box in sync with /search?q=…
   useEffect(() => {
@@ -121,7 +142,7 @@ export default function Layout() {
               onKeyDown={(e) => {
                 if (e.key === "Escape") e.currentTarget.blur();
               }}
-              placeholder="Search markets, news, trends"
+              placeholder="Search markets and news"
               aria-label="Search"
               className="peer h-9 w-full rounded-lg border border-line bg-surface pl-9 pr-9 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-accent/60 focus:bg-surface-2 focus:ring-2 focus:ring-accent/20"
             />
@@ -153,6 +174,11 @@ export default function Layout() {
         </nav>
       </header>
 
+      {demo && (
+        <p className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-center text-xs text-warn">
+          Demo mode: the votes, odds and sample headlines are made up, and your votes are not saved.
+        </p>
+      )}
       <LiveTicker />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">

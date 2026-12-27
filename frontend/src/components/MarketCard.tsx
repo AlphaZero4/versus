@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowDownRight, ArrowUpRight, Clock, Flame } from "lucide-react";
 import type { Market } from "../lib/types";
-import { compact, leadingOutcome, pct, timeUntil } from "../lib/format";
+import { compact, leadingOutcome, pct, plural, timeUntil } from "../lib/format";
 import { outcomeColor } from "./ProbabilityBar";
 
 /** Coloured 24h change in percentage points with an up/down arrow. */
@@ -151,7 +151,7 @@ function FullCard({ market: m }: { market: Market }) {
       </div>
 
       <div className="flex items-center gap-2 border-t border-line/70 pt-3 text-xs text-muted">
-        <span className="num">{compact(m.totalVotes)} votes</span>
+        <span className="num">{compact(m.totalVotes)} {plural(m.totalVotes, "vote")}</span>
         <span aria-hidden>·</span>
         <ChangeBadge value={m.change24h} />
         <span className="ml-auto inline-flex items-center gap-1 whitespace-nowrap">
@@ -179,7 +179,7 @@ function MarketRow({ market: m }: { market: Market }) {
           <span className="truncate">{m.category}</span>
           {m.trending && <Flame className="h-3 w-3 shrink-0 text-warn" aria-label="Trending" />}
           <span aria-hidden>·</span>
-          <span className="num whitespace-nowrap">{compact(m.totalVotes)} votes</span>
+          <span className="num whitespace-nowrap">{compact(m.totalVotes)} {plural(m.totalVotes, "vote")}</span>
           <span className="hidden whitespace-nowrap sm:inline">· {timeUntil(m.endDate)}</span>
         </div>
       </div>

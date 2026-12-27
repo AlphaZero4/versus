@@ -118,7 +118,7 @@ export default function SourceRow({ source: s, kind, highlight = false, onChange
               </p>
             ) : (
               <p className="mt-0.5 truncate text-xs text-muted">
-                {pull ? "No URL configured" : "Receives items pushed to its ingest endpoint"}
+                {s.options?.query ?? (pull ? "No URL needed" : "Receives items pushed to its ingest endpoint")}
               </p>
             )}
             <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">

@@ -2,13 +2,32 @@ package api
 
 import (
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
-// WithMiddleware wraps h with CORS (OPTIONS preflight answers 204), request
-// logging and panic recovery.
+// fromThisComputer reports whether a request comes from a program or page on this
+// computer. There is no login, so without this check any website open in the
+// browser could use the API: directly, or through a name that points to 127.0.0.1.
+func fromThisComputer(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return isLocal("http://"+r.Host) && (origin == "" || isLocal(origin)) && r.Header.Get("Sec-Fetch-Site") != "cross-site"
+}
+
+func isLocal(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == "localhost" || net.ParseIP(h).IsLoopback()
+}
+
+// WithMiddleware wraps h with the local-only check, request logging and panic recovery.
 func WithMiddleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -28,13 +47,8 @@ func WithMiddleware(h http.Handler) http.Handler {
 			log.Printf("%s %s %d %s", r.Method, r.URL.RequestURI(), rec.status, time.Since(start).Round(time.Microsecond))
 		}()
 
-		hdr := w.Header()
-		hdr.Set("Access-Control-Allow-Origin", "*")
-		hdr.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		hdr.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Versus-Secret")
-		hdr.Set("Access-Control-Max-Age", "86400")
-		if r.Method == http.MethodOptions {
-			rec.WriteHeader(http.StatusNoContent)
+		if !fromThisComputer(r) {
+			writeError(rec, http.StatusForbidden, "Versus only answers requests from this computer")
 			return
 		}
 		h.ServeHTTP(rec, r)

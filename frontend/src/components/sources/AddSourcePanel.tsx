@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, LoaderCircle, Plus, RefreshCw, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Plus, RefreshCw, SlidersHorizontal, Sparkles } from "lucide-react";
 import { api } from "../../lib/api";
 import type { DataSource, SourceKind, SourcePreset } from "../../lib/types";
 import CustomSourceForm from "./CustomSourceForm";
@@ -22,6 +22,86 @@ export function presetAdded(p: SourcePreset, sources: DataSource[]): boolean {
   return sources.some((s) => s.name.trim().toLowerCase() === n);
 }
 
+const addPreset = (p: SourcePreset) =>
+  api.addSource({
+    name: p.name,
+    kind: p.kind,
+    url: p.url,
+    category: p.category ?? "",
+    options: p.options,
+    enabled: true,
+  });
+
+function PresetGroup({
+  name,
+  presets,
+  kindMap,
+  sources,
+  onAdded,
+}: {
+  name: string;
+  presets: SourcePreset[];
+  kindMap: Map<string, SourceKind>;
+  sources: DataSource[] | null;
+  onAdded: (s: DataSource) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const missing = presets.filter((p) => !presetAdded(p, sources ?? []));
+  const addable = missing.filter((p) => p.kind !== "webhook"); // a push endpoint only makes sense one at a time
+
+  const addAll = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const p of addable) onAdded(await addPreset(p));
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="group rounded-xl border border-line">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
+        {name}
+        {sources && (
+          <span className={`num ml-auto text-xs font-normal ${missing.length ? "text-muted" : "text-yes"}`}>
+            {presets.length - missing.length} of {presets.length} added
+          </span>
+        )}
+      </summary>
+      <div className="space-y-3 border-t border-line p-3">
+        {sources && addable.length > 1 && (
+          <button type="button" onClick={addAll} disabled={busy} className={btn}>
+            {busy ? (
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : (
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            )}
+            Add all {addable.length}
+          </button>
+        )}
+        {error && <InlineError>{error}</InlineError>}
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {presets.map((p) => (
+            <PresetCard
+              key={`${p.kind}:${p.name}:${p.url ?? ""}`}
+              preset={p}
+              kind={kindMap.get(p.kind)}
+              added={!missing.includes(p)}
+              checking={sources === null || busy}
+              onAdded={onAdded}
+            />
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
 function PresetCard({
   preset,
   kind,
@@ -42,16 +122,7 @@ function PresetCard({
     setBusy(true);
     setError(null);
     try {
-      onAdded(
-        await api.addSource({
-          name: preset.name,
-          kind: preset.kind,
-          url: preset.url,
-          category: preset.category ?? "",
-          options: preset.options,
-          enabled: true,
-        }),
-      );
+      onAdded(await addPreset(preset));
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -126,8 +197,7 @@ interface Props {
 export default function AddSourcePanel({ kinds, presets, sources, metaLoading, metaError, onRetryMeta, onAdded }: Props) {
   const [tab, setTab] = useState<Tab>("presets");
   const kindMap = useMemo(() => new Map<string, SourceKind>(kinds.map((k) => [k.kind, k])), [kinds]);
-  const list = sources ?? [];
-  const addedCount = presets.filter((p) => presetAdded(p, list)).length;
+  const groups = [...new Set(presets.map((p) => p.group))];
 
   const tabCls = (active: boolean) =>
     `-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
@@ -199,21 +269,20 @@ export default function AddSourcePanel({ kinds, presets, sources, metaLoading, m
           ) : (
             <>
               <p className="mb-3 text-xs text-muted">
-                <span className="num text-ink">{addedCount}</span> of <span className="num">{presets.length}</span> added ·
-                presets are enabled immediately and polled on the default interval.
+                All free. Many publishers allow personal use only, so check their terms before you share Versus.
               </p>
-              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {presets.map((p) => (
-                  <PresetCard
-                    key={`${p.kind}:${p.name}:${p.url ?? ""}`}
-                    preset={p}
-                    kind={kindMap.get(p.kind)}
-                    added={presetAdded(p, list)}
-                    checking={sources === null}
+              <div className="space-y-2">
+                {groups.map((g) => (
+                  <PresetGroup
+                    key={g}
+                    name={g}
+                    presets={presets.filter((p) => p.group === g)}
+                    kindMap={kindMap}
+                    sources={sources}
                     onAdded={onAdded}
                   />
                 ))}
-              </ul>
+              </div>
             </>
           )
         ) : (

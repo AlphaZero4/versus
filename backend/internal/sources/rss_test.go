@@ -167,6 +167,19 @@ func TestRSSFetchCapsItemsAndSendsUserAgent(t *testing.T) {
 	}
 }
 
+func TestESPNQuirks(t *testing.T) {
+	feed := []byte(`<rss><channel><item><title>LIVE</title><description><![CDATA[null]]></description>
+		<pubDate>Sun, 27 Dec 2026 20:42:57 EST</pubDate></item></channel></rss>`)
+	_, here := time.Now().Zone()
+	for site, zone := range map[string]int{"https://www.espn.com/espn/rss/news": here, "https://example.com/rss": -5 * 3600} {
+		got, err := parseFeed(feed, site)
+		want := time.Date(2026, 12, 27, 20, 42, 57, 0, time.FixedZone("", zone))
+		if err != nil || len(got) != 1 || !got[0].PublishedAt.Equal(want) || got[0].Summary != "" {
+			t.Errorf("%s: %+v, %v; want time %v and no summary", site, got, err, want)
+		}
+	}
+}
+
 func TestParseTimeFormats(t *testing.T) {
 	want := time.Date(2026, 11, 5, 14, 0, 0, 0, time.UTC)
 	for _, s := range []string{
@@ -182,5 +195,8 @@ func TestParseTimeFormats(t *testing.T) {
 		if !ok || !got.Equal(want) {
 			t.Errorf("parseTime(%q) = %v, %v; want %v", s, got, ok, want)
 		}
+	}
+	if got, ok := parseTime("24 Dec, 2026 +0530"); !ok || !got.Equal(time.Date(2026, 12, 23, 18, 30, 0, 0, time.UTC)) {
+		t.Errorf("SEBI's date = %v, %v", got, ok)
 	}
 }

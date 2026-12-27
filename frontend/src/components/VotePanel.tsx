@@ -263,7 +263,9 @@ export default function VotePanel({
           </div>
         )}
 
-        <p className="text-center text-[11px] text-muted">Points only — no real money involved.</p>
+        <p className="text-center text-[11px] text-muted">
+          Points only, no real money. Paying out ended questions isn't built yet, so points stay staked.
+        </p>
       </div>
     </section>
   );

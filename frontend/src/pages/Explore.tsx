@@ -23,7 +23,7 @@ export default function Explore() {
   const [qInput, setQInput] = useState("");
   const [q, setQ] = useState("");
 
-  const [trends, setTrends] = useState<Trend[] | null>(null);
+  const [trends, setTrends] = useState<Trend[]>([]);
   const [news, setNews] = useState<NewsItem[] | null>(null);
   const [newsError, setNewsError] = useState<string | null>(null);
   const [sources, setSources] = useState<DataSource[]>([]);
@@ -63,9 +63,7 @@ export default function Explore() {
         .then((t) => {
           if (!cancelled) setTrends([...t].sort((a, b) => b.score - a.score));
         })
-        .catch(() => {
-          if (!cancelled) setTrends((prev) => prev ?? []);
-        });
+        .catch(() => {});
     load();
     const id = window.setInterval(load, TREND_POLL_MS);
     return () => {
@@ -111,7 +109,7 @@ export default function Explore() {
   }, []);
 
   const shownTrends = useMemo(
-    () => (trends ?? []).filter((t) => trendCat === ALL || sameCat(t.category, trendCat)),
+    () => trends.filter((t) => trendCat === ALL || sameCat(t.category, trendCat)),
     [trends, trendCat],
   );
 
@@ -143,9 +141,13 @@ export default function Explore() {
       {/* header */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Trends &amp; News</h1>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">News</h1>
           <p className="mt-1 text-sm text-muted">
-            What the world is searching and reading right now — the raw inputs behind every market.
+            Live headlines from your data sources. For the most searched topics by location, see{" "}
+            <Link to="/trends" className="text-accent hover:underline">
+              Trends
+            </Link>
+            .
           </p>
         </div>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -163,32 +165,28 @@ export default function Explore() {
         </div>
       </header>
 
-      {/* trending topics */}
-      <section className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <TrendingUp size={18} className="text-accent" aria-hidden="true" />
-            Trending topics
-            {trends && <span className="num text-sm font-normal text-muted">{shownTrends.length}</span>}
-          </h2>
-          <CategoryChips value={trendCat} onChange={setTrendCat} label="Trend category" />
-        </div>
-        {trends === null ? (
-          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
-            {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="card h-[132px] animate-pulse bg-surface-2/50" />
-            ))}
+      {/* sample topics: demo mode only */}
+      {trends.length > 0 && (
+        <section className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <TrendingUp size={18} className="text-accent" aria-hidden="true" />
+              Sample topics
+              <span className="num text-sm font-normal text-muted">{shownTrends.length}</span>
+            </h2>
+            <CategoryChips value={trendCat} onChange={setTrendCat} label="Trend category" />
           </div>
-        ) : shownTrends.length === 0 ? (
-          <div className="card p-8 text-center text-sm text-muted">No trending topics in {trendCat} right now.</div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
-            {shownTrends.slice(0, 16).map((t) => (
-              <TrendCard key={t.id} trend={t} />
-            ))}
-          </div>
-        )}
-      </section>
+          {shownTrends.length === 0 ? (
+            <div className="card p-8 text-center text-sm text-muted">No trending topics in {trendCat} right now.</div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+              {shownTrends.slice(0, 16).map((t) => (
+                <TrendCard key={t.id} trend={t} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* live news */}
       <section className="flex min-w-0 flex-col gap-3">

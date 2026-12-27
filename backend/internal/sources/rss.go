@@ -8,7 +8,10 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
+	"time"
 
 	"versus/internal/model"
 )
@@ -24,7 +27,7 @@ func (p *rssPlugin) Kind() model.SourceKind {
 	return model.SourceKind{
 		Kind:        "rss",
 		Label:       "RSS / Atom feed",
-		Description: "Polls any RSS 2.0, Atom or RDF feed: news sites (The Verge, Washington Post, BBC …), blogs, Substack, Google News, subreddits (.rss).",
+		Description: "Polls any RSS 2.0, Atom or RDF feed: news sites (The Verge, Washington Post, BBC …), blogs, Substack, subreddits (.rss).",
 		Pull:        true,
 		Fields: []model.SourceField{{
 			Key:         "url",
@@ -39,7 +42,7 @@ func (p *rssPlugin) Kind() model.SourceKind {
 func (p *rssPlugin) Validate(src model.DataSource) error { return requireHTTPURL(src.URL) }
 
 func (p *rssPlugin) Fetch(ctx context.Context, src model.DataSource) ([]model.NewsItem, error) {
-	body, err := httpGet(ctx, p.client, src.URL, map[string]string{
+	body, err := getFeed(ctx, p.client, src.URL, map[string]string{
 		"Accept": "application/rss+xml, application/atom+xml, application/rdf+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5",
 	})
 	if err != nil {
@@ -109,8 +112,14 @@ type feedCategory struct {
 	Text string `xml:",chardata"`
 }
 
+// ESPN writes the reader's local time but calls it EST, which can put a fresh story hours in the future.
+var reESPNZone = regexp.MustCompile(` E[SD]T</pubDate>`)
+
 // parseFeed parses an RSS/Atom/RDF document; base resolves relative links.
 func parseFeed(data []byte, base string) ([]model.NewsItem, error) {
+	if u, err := url.Parse(base); err == nil && strings.HasSuffix(u.Hostname(), "espn.com") {
+		data = reESPNZone.ReplaceAll(data, []byte(time.Now().Format(" -0700")+"</pubDate>"))
+	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = false          // tolerate bare "&", unquoted attributes, sloppy nesting
 	dec.Entity = xml.HTMLEntity // &nbsp; &mdash; ... outside CDATA

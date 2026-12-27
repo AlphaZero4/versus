@@ -16,7 +16,6 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 	ticker = strings.TrimSpace(ticker)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	news := s.allNews()
 	out := make([]model.Signal, 0, len(s.order))
 	for _, id := range s.order {
 		ms := s.markets[id]
@@ -33,7 +32,7 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 		ch24 := ms.changeSince(idx, 24*time.Hour, now)
 		velocity := float64(m.Volume24h) / 24
 
-		conviction := 25.0
+		conviction := 0.0
 		if len(ms.stakes) > 0 {
 			sum := 0
 			for _, st := range ms.stakes {
@@ -43,7 +42,7 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 		}
 
 		sentiment := 0.0
-		if rel := relatedNews(m, news, 20); len(rel) > 0 {
+		if rel := s.relatedNews(m); len(rel) > 0 {
 			for _, n := range rel {
 				sentiment += n.Sentiment
 			}
@@ -57,7 +56,9 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 		case ch24 < 0:
 			sign = -1
 		}
-		score := 2.5*ch24 + 4*ch1 + 30*sentiment + sign*math.Min(15, 3*math.Log1p(velocity))
+		// Votes only. News sentiment is reported but not scored: a cheerful headline does
+		// not make an answer likelier ("shutdown begins" is bad news and a YES).
+		score := 2.5*ch24 + 4*ch1 + sign*math.Min(15, 3*math.Log1p(velocity))
 		score = round(clamp(score, -100, 100), 1)
 		dir := "NEUTRAL"
 		if score >= 15 {
@@ -74,6 +75,7 @@ func (s *Store) Signals(category, ticker string) []model.Signal {
 			OutcomeID:     o.ID,
 			OutcomeLabel:  o.Label,
 			Probability:   o.Probability,
+			Votes:         m.TotalVotes,
 			Change1h:      ch1,
 			Change24h:     ch24,
 			VoteVelocity:  round(velocity, 2),

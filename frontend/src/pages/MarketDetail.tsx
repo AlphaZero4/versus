@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Calendar, CircleCheck, Flame, Info, Newspaper, RefreshCw, SearchX, Users } from "lucide-react";
 import { api } from "../lib/api";
-import { compact, fmtDate, leadingOutcome, pct, timeUntil } from "../lib/format";
+import { compact, fmtDate, leadingOutcome, pct, plural, timeUntil } from "../lib/format";
 import type { Market, NewsItem, VoteResponse } from "../lib/types";
 import { ChangeBadge } from "../components/MarketCard";
 import NewsCard from "../components/NewsCard";
@@ -207,12 +207,14 @@ export default function MarketDetail() {
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-4 w-4" aria-hidden />
-              <span className="num text-ink">{compact(m.totalVotes)}</span> votes
+              <span className="num text-ink">{compact(m.totalVotes)}</span> {plural(m.totalVotes, "vote")}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="h-4 w-4" aria-hidden />
               Ends {fmtDate(m.endDate)}
-              <span className="text-muted/70">({timeUntil(m.endDate)})</span>
+              {timeUntil(m.endDate) !== fmtDate(m.endDate) && (
+                <span className="text-muted/70">({timeUntil(m.endDate)})</span>
+              )}
             </span>
             <span className="inline-flex items-center gap-1">
               24h <ChangeBadge value={m.change24h} />

@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -30,6 +30,9 @@ const (
 	minInterval     = 30  // seconds
 	pollTick        = 5 * time.Second
 	fetchTimeout    = 20 * time.Second
+	maxFetches      = 8               // at the same time
+	hostGap         = 5 * time.Second // between two fetches from the same site
+	maxWait         = 6 * time.Hour   // longest pause after repeated refusals
 )
 
 // Manager owns the configured data sources: it persists their config, polls
@@ -40,17 +43,20 @@ type Manager struct {
 
 	mu   sync.Mutex
 	srcs map[string]*sourceState
-	base context.Context // set by Start; parent of background fetches
-	bg   sync.WaitGroup  // background fetches (tests wait on it)
+	free map[string]time.Time // site -> when it may be asked again
+	gap  time.Duration        // hostGap; 0 in tests
+	base context.Context      // set by Start; parent of background fetches
+	bg   sync.WaitGroup       // background fetches (tests wait on it)
 }
 
 type sourceState struct {
 	src         model.DataSource // config + runtime status
 	version     uint64           // bumped when fetch-relevant config changes
 	fetching    bool
-	again       bool          // another fetch was requested while fetching
 	done        chan struct{} // closed when the current fetch run ends
-	lastAttempt time.Time
+	lastAttempt time.Time     // zero = fetch as soon as possible
+	wait        time.Duration // pause after the last refusal; doubles each time
+	notBefore   time.Time     // end of that pause
 }
 
 // sourceConfig is what the config file stores: config fields only, never runtime status.
@@ -72,7 +78,7 @@ func NewManager(sink model.NewsSink, configPath string) (*Manager, error) {
 	if sink == nil {
 		return nil, errors.New("sources: nil sink")
 	}
-	m := &Manager{sink: sink, path: configPath, srcs: map[string]*sourceState{}}
+	m := &Manager{sink: sink, path: configPath, srcs: map[string]*sourceState{}, free: map[string]time.Time{}, gap: hostGap}
 	if err := m.load(); err != nil {
 		return nil, err
 	}
@@ -98,117 +104,109 @@ func (m *Manager) Start(ctx context.Context) {
 	}
 }
 
+// pollDue starts the fetches that are due: at most maxFetches at once, and one
+// per site. It runs on a ticker and again whenever a fetch ends.
 func (m *Manager) pollDue() {
 	now := time.Now()
-	var due []string
 	m.mu.Lock()
-	for id, st := range m.srcs {
-		if !st.src.Enabled || st.fetching {
-			continue
-		}
-		if pull, known := isPullKind(st.src.Kind); !pull || !known {
-			continue
-		}
+	defer m.mu.Unlock()
+	running, busy := 0, map[string]bool{}
+	var due []*sourceState
+	for _, st := range m.sortedLocked() {
+		pull, _ := isPullKind(st.src.Kind)
 		every := time.Duration(normalizeInterval(st.src.IntervalSec)) * time.Second
-		if st.lastAttempt.IsZero() || now.Sub(st.lastAttempt) >= every {
-			due = append(due, id)
+		switch {
+		case st.fetching:
+			running++
+			busy[site(st.src)] = true
+		case st.src.Enabled && pull && now.Sub(st.lastAttempt) >= every && !now.Before(st.notBefore):
+			due = append(due, st)
 		}
 	}
-	m.mu.Unlock()
-	for _, id := range due {
-		m.fetchAsync(id)
+	sort.SliceStable(due, func(i, j int) bool { return due[i].lastAttempt.Before(due[j].lastAttempt) })
+	ctx := m.baseLocked()
+	for _, st := range due {
+		s := site(st.src)
+		if running >= maxFetches {
+			return
+		}
+		if busy[s] || now.Before(m.free[s]) {
+			continue
+		}
+		busy[s] = true
+		running++
+		st.claim()
+		m.bg.Add(1)
+		go func() {
+			defer m.bg.Done()
+			m.run(ctx, st)
+			m.pollDue() // a slot is free again
+		}()
 	}
 }
 
-func (m *Manager) baseContext() context.Context {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// site names what a source asks, so one site never gets two requests at once.
+func site(src model.DataSource) string {
+	if u, err := url.Parse(src.URL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return src.Kind // a kind without a URL always asks the same service
+}
+
+func (m *Manager) baseLocked() context.Context {
 	if m.base == nil {
 		return context.Background()
 	}
 	return m.base
 }
 
-func (m *Manager) fetchAsync(id string) {
-	ctx := m.baseContext()
-	m.bg.Add(1)
-	go func() {
-		defer m.bg.Done()
-		m.fetch(ctx, id)
-	}()
-}
+func (st *sourceState) claim() { st.fetching, st.done = true, make(chan struct{}) }
 
-// fetch runs one fetch of a pull source and records the outcome. If a fetch is
-// already running it asks that run to go again and waits for it, so callers
-// always observe a result based on the latest config.
-func (m *Manager) fetch(ctx context.Context, id string) {
+// refresh makes a source due now and waits for the result if its fetch can start
+// at once. A busy, resting or refusing site keeps its turn in pollDue instead.
+func (m *Manager) refresh(ctx context.Context, id string) {
 	m.mu.Lock()
 	st, ok := m.srcs[id]
-	if !ok || !st.src.Enabled {
-		m.mu.Unlock()
+	if ok && !st.fetching {
+		st.lastAttempt = time.Time{}
+	}
+	m.mu.Unlock()
+	if !ok {
 		return
 	}
-	p, known := Get(st.src.Kind)
-	if !known {
-		st.src.Status, st.src.LastError = statusError, unknownKindError(st.src.Kind)
-		m.mu.Unlock()
-		return
-	}
-	if !p.Kind().Pull {
-		m.mu.Unlock()
-		return
-	}
-	if st.fetching {
-		st.again = true
-		done := st.done
-		m.mu.Unlock()
+	m.pollDue()
+	m.mu.Lock()
+	running, done := st.fetching, st.done
+	m.mu.Unlock()
+	if running {
 		select {
 		case <-done:
 		case <-ctx.Done():
 		}
+	}
+}
+
+// run fetches a claimed source and records the outcome.
+func (m *Manager) run(ctx context.Context, st *sourceState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer func() {
+		st.fetching = false
+		m.free[site(st.src)] = time.Now().Add(m.gap)
+		close(st.done)
+	}()
+	exists := func() bool { return m.srcs[st.src.ID] == st }
+	p, ok := Get(st.src.Kind)
+	if !ok || !exists() || !st.src.Enabled || ctx.Err() != nil {
 		return
 	}
-	st.fetching = true
-	st.done = make(chan struct{})
-	done := st.done
+	st.lastAttempt = time.Now()
+	src, ver := cloneSource(st.src), st.version
 	m.mu.Unlock()
-	defer close(done)
-
-	for {
-		m.mu.Lock()
-		st, ok = m.srcs[id]
-		if !ok { // deleted
-			m.mu.Unlock()
-			return
-		}
-		if !st.src.Enabled || ctx.Err() != nil {
-			st.fetching, st.again = false, false
-			m.mu.Unlock()
-			return
-		}
-		st.again = false
-		st.lastAttempt = time.Now()
-		src, ver := cloneSource(st.src), st.version
-		m.mu.Unlock()
-
-		items, err := m.runPlugin(ctx, p, src)
-
-		m.mu.Lock()
-		st, ok = m.srcs[id]
-		if !ok { // deleted mid-fetch: drop the result
-			m.mu.Unlock()
-			return
-		}
-		if st.version == ver && st.src.Enabled { // config unchanged since the fetch began
-			m.applyLocked(st, items, err)
-		}
-		if st.again && st.src.Enabled && ctx.Err() == nil {
-			m.mu.Unlock()
-			continue
-		}
-		st.fetching, st.again = false, false
-		m.mu.Unlock()
-		return
+	items, err := m.runPlugin(ctx, p, src)
+	m.mu.Lock()
+	if exists() && st.version == ver && st.src.Enabled { // otherwise the result is for an old config
+		m.applyLocked(st, items, err)
 	}
 }
 
@@ -228,20 +226,38 @@ func (m *Manager) runPlugin(ctx context.Context, p Plugin, src model.DataSource)
 	if err != nil {
 		return nil, err
 	}
-	return enrichBatch(src, raw, nil, m.sink.MarketsSnapshot(), time.Now().UTC()), nil
+	now := time.Now().UTC()
+	if src.LastFetchedAt == nil {
+		// Undated items are of unknown age on the first fetch, and must not all pass for breaking
+		// news. Feeds list the newest first, so guess an hour between them.
+		for i := range raw {
+			if raw[i].PublishedAt.IsZero() {
+				raw[i].PublishedAt = now.Add(-time.Duration(i) * time.Hour)
+			}
+		}
+	}
+	return enrichBatch(src, raw, nil, m.sink.MarketsSnapshot(), now), nil
 }
 
 // applyLocked records a fetch/ingest outcome. On error the old items are kept.
 func (m *Manager) applyLocked(st *sourceState, items []model.NewsItem, err error) {
+	now := time.Now().UTC()
 	if err != nil {
 		st.src.Status = statusError
 		st.src.LastError = truncate(err.Error(), 500)
+		var refused *StatusError // other errors are usually this computer being offline
+		if errors.As(err, &refused) {
+			every := time.Duration(normalizeInterval(st.src.IntervalSec)) * time.Second
+			st.wait = max(min(maxWait, max(every, 2*st.wait)), refused.RetryAfter)
+			st.notBefore = now.Add(st.wait)
+			st.src.LastError += " (next try after " + st.notBefore.Local().Format("15:04") + ")"
+		}
 		return
 	}
+	st.wait, st.notBefore = 0, time.Time{}
 	if len(items) > 0 {
 		m.sink.UpsertNews(st.src.ID, items)
 	}
-	now := time.Now().UTC()
 	st.src.Status = statusOK
 	st.src.LastFetchedAt = &now
 	st.src.LastError = ""
@@ -282,13 +298,19 @@ func (m *Manager) sortedLocked() []*sourceState {
 
 // ---------- config file ----------
 
+// defaultSources is what a fresh install starts with: every preset that works as it is.
 func defaultSources() []sourceConfig {
-	return []sourceConfig{
-		{Name: "Sample feed", Kind: "sample", Enabled: true, IntervalSec: 300},
-		{Name: "The Verge", Kind: "rss", URL: "https://www.theverge.com/rss/index.xml", Category: "Tech", Enabled: true, IntervalSec: defaultInterval},
-		{Name: "Washington Post — Politics", Kind: "rss", URL: "https://feeds.washingtonpost.com/rss/politics", Category: "Politics", Enabled: true, IntervalSec: defaultInterval},
-		{Name: "Washington Post — Business", Kind: "rss", URL: "https://feeds.washingtonpost.com/rss/business", Category: "Economy", Enabled: true, IntervalSec: defaultInterval},
+	var out []sourceConfig
+	if _, demo := Get("sample"); demo {
+		out = append(out, sourceConfig{Name: "Sample feed", Kind: "sample", Enabled: true, IntervalSec: 300})
 	}
+	for _, p := range presets {
+		if p.Group != groupSpecialist && p.Group != groupOwn {
+			out = append(out, sourceConfig{Name: p.Name, Kind: p.Kind, URL: p.URL, Category: p.Category,
+				Options: p.Options, Enabled: true, IntervalSec: defaultInterval})
+		}
+	}
+	return out
 }
 
 func (m *Manager) load() error {
@@ -368,7 +390,7 @@ func (m *Manager) persistLocked() {
 	}
 }
 
-// saveLocked writes the config atomically (temp file + rename).
+// saveLocked writes the config file.
 func (m *Manager) saveLocked() error {
 	list := m.sortedLocked()
 	cfg := make([]sourceConfig, 0, len(list))
@@ -384,28 +406,7 @@ func (m *Manager) saveLocked() error {
 	if err := enc.Encode(cfg); err != nil {
 		return err
 	}
-	dir := filepath.Dir(m.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".sources-*.json.tmp")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), m.path); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return WriteFile(m.path, buf.Bytes())
 }
 
 // ---------- helpers ----------
