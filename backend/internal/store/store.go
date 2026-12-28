@@ -72,7 +72,8 @@ type Store struct {
 	userVotes map[string][]model.Vote // userID -> votes, oldest first
 	news      map[string][]*report    // sourceID -> items, newest first
 	voteSeq   int
-	votesFile *os.File // nil = votes are not kept
+	votesFile *os.File           // nil = votes are not kept in a file
+	save      func([]byte) error // keeps one more line of votes; nil = votes are not kept
 
 	storyMu sync.Mutex // guards grouped, which readers fill in while holding only mu.RLock
 	grouped []story    // all news by story; nil = news changed since
@@ -93,11 +94,7 @@ type Stats struct {
 // kept in the file votesPath ("" = in memory only). News only arrives through
 // the sources manager (UpsertNews).
 func New(now time.Time, votesPath string) (*Store, error) {
-	s := newStore(now)
-	for _, m := range seed.Questions() {
-		ms := s.addMarket(m, liquidity, now)
-		ms.history = []model.PricePoint{{T: ms.m.CreatedAt, P: currentP(ms.m)}}
-	}
+	s := newReal(now)
 	if votesPath != "" {
 		if err := s.openVotes(votesPath); err != nil {
 			return nil, err
@@ -105,6 +102,25 @@ func New(now time.Time, votesPath string) (*Store, error) {
 	}
 	s.refresh(now)
 	return s, nil
+}
+
+// NewSaved builds the real store for a place without files, such as a browser:
+// saved holds the lines kept so far, and save keeps one more.
+func NewSaved(now time.Time, saved []byte, save func(line []byte) error) *Store {
+	s := newReal(now)
+	s.replayAll(saved, "the saved votes")
+	s.save = save
+	s.refresh(now)
+	return s
+}
+
+func newReal(now time.Time) *Store {
+	s := newStore(now)
+	for _, m := range seed.Questions() {
+		ms := s.addMarket(m, liquidity, now)
+		ms.history = []model.PricePoint{{T: ms.m.CreatedAt, P: currentP(ms.m)}}
+	}
+	return s
 }
 
 // refresh brings the 24-hour figures up to date and closes questions that ended.

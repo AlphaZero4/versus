@@ -9,6 +9,7 @@ import NewsCard from "../components/NewsCard";
 import PriceChart from "../components/PriceChart";
 import ProbabilityBar, { outcomeColor } from "../components/ProbabilityBar";
 import VotePanel from "../components/VotePanel";
+import { PUBLIC_SITE } from "../lib/site";
 
 type Status = "loading" | "ok" | "notfound" | "error";
 
@@ -89,6 +90,7 @@ export default function MarketDetail() {
 
   // Related news.
   useEffect(() => {
+    if (PUBLIC_SITE) return;
     let alive = true;
     setNews(null);
     api
@@ -146,7 +148,7 @@ export default function MarketDetail() {
       return (
         <div className="card mx-auto max-w-lg p-8 text-center">
           <h1 className="text-lg font-semibold">Can't load this market</h1>
-          <p className="mt-1 text-sm text-muted">
+          <p hidden={PUBLIC_SITE} className="mt-1 text-sm text-muted">
             Can't reach the Versus API — start it with{" "}
             <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-ink">
               cd backend &amp;&amp; go run ./cmd/server
@@ -372,7 +374,7 @@ export default function MarketDetail() {
           </section>
 
           {/* Related news */}
-          <section>
+          <section hidden={PUBLIC_SITE}>
             <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
               <Newspaper className="h-4 w-4 text-accent" aria-hidden />
               Related news

@@ -104,6 +104,27 @@ func TestVotesSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestVotesKeptWithoutFiles(t *testing.T) {
+	var saved []byte
+	full := false
+	save := func(line []byte) error {
+		if full {
+			return errors.New("storage is full")
+		}
+		saved = append(saved, line...)
+		return nil
+	}
+	vote(t, NewSaved(time.Now(), nil, save), openMarket, "two", 5)
+	s := NewSaved(time.Now(), saved, save)
+	if m, _ := s.Market(openMarket); m.TotalVotes != 1 || len(s.UserVotes("me")) != 1 {
+		t.Errorf("%d votes after a reload, want 1", m.TotalVotes)
+	}
+	full = true
+	if _, err := s.Vote(openMarket, model.VoteRequest{UserID: "me", OutcomeID: "two", Stake: 5}); err == nil {
+		t.Error("want an error when the vote cannot be saved")
+	}
+}
+
 func TestVoteThatCannotBeSavedDoesNotCount(t *testing.T) {
 	s := open(t, time.Now(), filepath.Join(t.TempDir(), "votes.jsonl"))
 	s.votesFile.Close()

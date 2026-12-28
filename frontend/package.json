@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "wasm": "mkdir -p src/wasm && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" src/wasm/ && cd ../backend && GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o ../frontend/src/wasm/versus.wasm ./cmd/web",
+    "build:site": "npm run wasm && tsc --noEmit && vite build --mode site --base /versus/",
+    "preview:site": "vite preview --mode site --base /versus/",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

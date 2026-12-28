@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"versus/internal/sources"
+	"versus/internal/fetch"
 )
 
 const (
@@ -95,7 +95,7 @@ type cached struct {
 
 // statusCode returns the upstream HTTP status behind err, or 0.
 func statusCode(err error) int {
-	var se *sources.StatusError
+	var se *fetch.StatusError
 	if errors.As(err, &se) {
 		return se.Code
 	}
@@ -132,13 +132,13 @@ func (s *Service) wikiFetch(ctx context.Context, u string) (cached, error) {
 	if c, ok := s.wikiCached(u); ok { // fetched by someone else while we waited
 		return c, nil
 	}
-	body, err := sources.HTTPGet(ctx, s.client, u, nil)
+	body, _, err := fetch.Get(ctx, s.client, u, nil)
 	if statusCode(err) == http.StatusTooManyRequests {
 		select {
 		case <-time.After(wikiRetry):
 		case <-ctx.Done():
 		}
-		body, err = sources.HTTPGet(ctx, s.client, u, nil)
+		body, _, err = fetch.Get(ctx, s.client, u, nil)
 	}
 	if err != nil && !isNotFound(err) {
 		return cached{}, err
@@ -273,7 +273,7 @@ func (s *Service) Top(ctx context.Context, country string, now time.Time) (Top, 
 		var t topDay
 		err := s.wikiGet(ctx, s.metricsBase+"/pageviews/top-per-country/"+country+"/all-access/"+d.Format("2006/01/02"), &t)
 		if err == nil && len(t.Items) == 0 {
-			err = &sources.StatusError{Code: http.StatusNotFound, Status: "404 Not Found"}
+			err = &fetch.StatusError{Code: http.StatusNotFound, Status: "404 Not Found"}
 		}
 		return t, err
 	}

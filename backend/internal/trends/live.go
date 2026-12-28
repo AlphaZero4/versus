@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"versus/internal/sources"
+	"versus/internal/fetch"
 )
 
 const (
@@ -139,7 +139,7 @@ func (s *Service) save(code string, l Live) {
 	}
 	data, err := json.Marshal(s.saved)
 	if err == nil {
-		err = sources.WriteFile(s.path, data)
+		err = fetch.WriteFile(s.path, data)
 	}
 	if err != nil {
 		log.Printf("trends: save %s: %v", s.path, err)
@@ -155,7 +155,7 @@ func (s *Service) googleGet(ctx context.Context, u string) ([]byte, error) {
 	if time.Now().Before(until) {
 		return nil, &limitedError{until}
 	}
-	body, err := sources.HTTPGet(ctx, s.client, u, nil)
+	body, _, err := fetch.Get(ctx, s.client, u, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if statusCode(err) != http.StatusTooManyRequests {

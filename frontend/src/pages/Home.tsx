@@ -9,6 +9,7 @@ import MarketCard, { ChangeBadge } from "../components/MarketCard";
 import NewsCard from "../components/NewsCard";
 import PriceChart from "../components/PriceChart";
 import { outcomeColor } from "../components/ProbabilityBar";
+import { PUBLIC_SITE } from "../lib/site";
 
 const SORTS: { id: MarketSort; label: string; icon: LucideIcon }[] = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -160,8 +161,8 @@ function ApiError({ onRetry, message }: { onRetry: () => void; message?: string 
   return (
     <div className="card flex flex-col items-center gap-3 p-8 text-center">
       <ServerCrash className="h-8 w-8 text-no" aria-hidden />
-      <div className="font-semibold">Can't reach the Versus API</div>
-      <p className="text-sm text-muted">
+      <div className="font-semibold">{PUBLIC_SITE ? "Versus could not be loaded" : "Can't reach the Versus API"}</div>
+      <p hidden={PUBLIC_SITE} className="text-sm text-muted">
         Start it with{" "}
         <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-ink">
           cd backend &amp;&amp; go run ./cmd/server
@@ -191,7 +192,7 @@ export default function Home() {
   const [featured, setFeatured] = useState<Market | null>(null);
   const featuredId = useRef<string | null>(null);
   const [news, setNews] = useState<NewsItem[] | null>(null);
-  const [trends, setTrends] = useState<LiveTopic[] | null>(null);
+  const [trends, setTrends] = useState<Pick<LiveTopic, "title" | "traffic">[] | null>(null);
   const [trendsError, setTrendsError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -256,18 +257,21 @@ export default function Home() {
   useEffect(() => {
     let alive = true;
     const load = () => {
-      api
-        .news({ limit: 6 })
-        .then((n) => {
-          if (alive) setNews(n);
-        })
-        .catch(() => {
-          if (alive) setNews((prev) => prev ?? []);
-        });
-      api
-        .liveTrends("IN")
+      if (!PUBLIC_SITE)
+        api
+          .news({ limit: 6 })
+          .then((n) => {
+            if (alive) setNews(n);
+          })
+          .catch(() => {
+            if (alive) setNews((prev) => prev ?? []);
+          });
+      const topics = PUBLIC_SITE
+        ? api.topRead("IN").then((t) => t.items.map((i) => ({ title: i.title, traffic: i.views })))
+        : api.liveTrends("IN").then((t) => t.topics);
+      topics
         .then((t) => {
-          if (alive) setTrends(t.topics.slice(0, 6));
+          if (alive) setTrends(t.slice(0, 6));
         })
         .catch((e: unknown) => {
           if (!alive) return;
@@ -357,7 +361,7 @@ export default function Home() {
       </div>
 
       <aside className="min-w-0 space-y-4">
-        <section className="card p-4">
+        <section hidden={PUBLIC_SITE} className="card p-4">
           <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
             <Newspaper className="h-4 w-4 text-accent" aria-hidden />
             Breaking news
@@ -382,7 +386,7 @@ export default function Home() {
         <section className="card p-4">
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
             <TrendingUp className="h-4 w-4 text-accent" aria-hidden />
-            Trending searches in India
+            {PUBLIC_SITE ? "Most read in India" : "Trending searches in India"}
             <Link to="/trends" className="ml-auto text-xs font-normal text-accent hover:underline">
               All places
             </Link>
@@ -405,7 +409,7 @@ export default function Home() {
                   >
                     <span className="num w-4 text-xs text-muted">{i + 1}</span>
                     <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                    <span className="num shrink-0 text-xs text-muted">{compact(t.traffic)}+</span>
+                    <span className="num shrink-0 text-xs text-muted">{compact(t.traffic)}{!PUBLIC_SITE && "+"}</span>
                   </Link>
                 </li>
               ))}

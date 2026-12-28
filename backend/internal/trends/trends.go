@@ -144,10 +144,16 @@ func (s *Service) refreshFollowed(ctx context.Context) {
 
 // RegisterRoutes adds the /api/trends/* endpoints.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/trends/live", s.handleLive)
+	s.RegisterReading(mux)
+}
+
+// RegisterReading adds only the endpoints that need no Google data. Google does
+// not let other websites read its feed, so the public site has just these.
+func (s *Service) RegisterReading(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/trends/locations", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, locations)
 	})
-	mux.HandleFunc("GET /api/trends/live", s.handleLive)
 	mux.HandleFunc("GET /api/trends/top", s.handleTop)
 	mux.HandleFunc("GET /api/trends/interest", s.handleInterest)
 }
