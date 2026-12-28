@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Signal, SignalDirection } from "../lib/types";
+import { PUBLIC_SITE } from "../lib/site";
 import { CATEGORIES, compact, pct, signed, timeAgo } from "../lib/format";
 
 const POLL_MS = 10_000;
@@ -185,6 +186,18 @@ export default function Signals() {
     window.setTimeout(() => setCopied("idle"), 1600);
   };
 
+  const exportCsv = async () => {
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await api.signalsCsv(filters));
+      a.download = `versus-signals-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  };
+
   const strongest = summary.strongest;
 
   return (
@@ -202,13 +215,13 @@ export default function Signals() {
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <a
-            href={api.signalsCsvUrl(filters)}
-            download={`versus-signals-${new Date().toISOString().slice(0, 10)}.csv`}
+          <button
+            type="button"
+            onClick={exportCsv}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-white transition-colors hover:bg-accent/85"
           >
             <Download size={15} aria-hidden="true" /> Export CSV
-          </a>
+          </button>
           <button
             type="button"
             onClick={copyJson}
@@ -363,9 +376,11 @@ export default function Signals() {
                 <Th k="conviction" sort={sort} onSort={toggleSort}>
                   Conviction
                 </Th>
-                <Th k="newsSentiment" sort={sort} onSort={toggleSort}>
-                  News
-                </Th>
+                {!PUBLIC_SITE && (
+                  <Th k="newsSentiment" sort={sort} onSort={toggleSort}>
+                    News
+                  </Th>
+                )}
                 <Th k="score" sort={sort} onSort={toggleSort} align="center">
                   Score
                 </Th>
@@ -429,9 +444,11 @@ export default function Signals() {
                         <span className="num w-7 text-right text-ink/90">{Math.round(s.conviction)}</span>
                       </div>
                     </td>
-                    <td className={`num px-3 py-2.5 text-right ${tone(s.newsSentiment, 0.15)}`}>
-                      {signed(s.newsSentiment, 2)}
-                    </td>
+                    {!PUBLIC_SITE && (
+                      <td className={`num px-3 py-2.5 text-right ${tone(s.newsSentiment, 0.15)}`}>
+                        {signed(s.newsSentiment, 2)}
+                      </td>
+                    )}
                     <td className="px-3 py-2.5">
                       <ScoreBar score={s.score} />
                     </td>

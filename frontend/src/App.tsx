@@ -8,6 +8,7 @@ import Trends from "./pages/Trends";
 import Signals from "./pages/Signals";
 import Sources from "./pages/Sources";
 import Portfolio from "./pages/Portfolio";
+import { PUBLIC_SITE } from "./lib/site";
 
 function NotFound() {
   return (
@@ -27,10 +28,10 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="market/:id" element={<MarketDetail />} />
         <Route path="search" element={<Search />} />
-        <Route path="explore" element={<Explore />} />
+        {!PUBLIC_SITE && <Route path="explore" element={<Explore />} />}
         <Route path="trends" element={<Trends />} />
         <Route path="signals" element={<Signals />} />
-        <Route path="sources" element={<Sources />} />
+        {!PUBLIC_SITE && <Route path="sources" element={<Sources />} />}
         <Route path="portfolio" element={<Portfolio />} />
         <Route path="*" element={<NotFound />} />
       </Route>

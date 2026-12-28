@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import type { Market, SearchResults, Trend } from "../lib/types";
 import MarketCard from "../components/MarketCard";
 import NewsCard from "../components/NewsCard";
+import { PUBLIC_SITE } from "../lib/site";
 import TrendCard from "../components/TrendCard";
 
 type Tab = "all" | "markets" | "news" | "trends";
@@ -111,7 +112,9 @@ export default function Search() {
     { id: "news", label: "News", count: news.length },
     { id: "trends", label: "Trends", count: trendHits.length },
   ];
-  const tabs = allTabs.filter((t) => t.id !== "trends" || t.count > 0); // sample topics exist in demo mode only
+  const tabs = allTabs.filter(
+    (t) => (t.id !== "trends" || t.count > 0) && (t.id !== "news" || !PUBLIC_SITE), // sample topics exist in demo mode only
+  );
 
   const trendChips = (
     <div className="flex flex-wrap gap-2">
@@ -145,7 +148,7 @@ export default function Search() {
           type="search"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Search markets and news…"
+          placeholder={PUBLIC_SITE ? "Search markets…" : "Search markets and news…"}
           aria-label="Search"
           autoFocus
           className="h-14 w-full rounded-2xl border border-line bg-surface pl-12 pr-12 text-lg text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/70 focus:ring-4 focus:ring-accent/15 [&::-webkit-search-cancel-button]:hidden"

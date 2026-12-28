@@ -24,15 +24,7 @@ func (s *Store) openVotes(path string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	for i, line := range bytes.Split(data, []byte("\n")) {
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
-		}
-		var rec record
-		if err := json.Unmarshal(line, &rec); err != nil || !s.replay(rec.Vote) {
-			log.Printf("votes: skipping line %d of %s: damaged, or its question is gone", i+1, path)
-		}
-	}
+	s.replayAll(data, path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -45,8 +37,21 @@ func (s *Store) openVotes(path string) error {
 			return err
 		}
 	}
-	s.votesFile = f
+	s.votesFile, s.save = f, s.appendLine
 	return nil
+}
+
+// replayAll counts saved votes again, one JSON record a line.
+func (s *Store) replayAll(data []byte, from string) {
+	for i, line := range bytes.Split(data, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var rec record
+		if err := json.Unmarshal(line, &rec); err != nil || !s.replay(rec.Vote) {
+			log.Printf("votes: skipping line %d of %s: damaged, or its question is gone", i+1, from)
+		}
+	}
 }
 
 func (s *Store) replay(v *model.Vote) bool {
@@ -65,20 +70,25 @@ func (s *Store) replay(v *model.Vote) bool {
 	return true
 }
 
-// saveVote writes a vote to disk. The caller holds the write lock.
+// saveVote keeps a vote. The caller holds the write lock.
 func (s *Store) saveVote(v model.Vote) error {
-	if s.votesFile == nil {
+	if s.save == nil {
 		return nil
 	}
 	line, err := json.Marshal(record{&v})
 	if err != nil {
 		return err
 	}
+	return s.save(append(line, '\n'))
+}
+
+// appendLine writes a line to the votes file and waits until it is on disk.
+func (s *Store) appendLine(line []byte) error {
 	info, err := s.votesFile.Stat()
 	if err != nil {
 		return err
 	}
-	if _, err = s.votesFile.Write(append(line, '\n')); err == nil {
+	if _, err = s.votesFile.Write(line); err == nil {
 		err = s.votesFile.Sync()
 	}
 	if err != nil {

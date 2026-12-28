@@ -1,5 +1,6 @@
 node_modules/
 dist/
+frontend/src/wasm/
 .DS_Store
 *.log
 backend/bin/

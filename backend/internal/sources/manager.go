@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"versus/internal/fetch"
 	"versus/internal/model"
 )
 
@@ -245,7 +246,7 @@ func (m *Manager) applyLocked(st *sourceState, items []model.NewsItem, err error
 	if err != nil {
 		st.src.Status = statusError
 		st.src.LastError = truncate(err.Error(), 500)
-		var refused *StatusError // other errors are usually this computer being offline
+		var refused *fetch.StatusError // other errors are usually this computer being offline
 		if errors.As(err, &refused) {
 			every := time.Duration(normalizeInterval(st.src.IntervalSec)) * time.Second
 			st.wait = max(min(maxWait, max(every, 2*st.wait)), refused.RetryAfter)
@@ -406,7 +407,7 @@ func (m *Manager) saveLocked() error {
 	if err := enc.Encode(cfg); err != nil {
 		return err
 	}
-	return WriteFile(m.path, buf.Bytes())
+	return fetch.WriteFile(m.path, buf.Bytes())
 }
 
 // ---------- helpers ----------

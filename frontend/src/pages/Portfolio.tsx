@@ -4,6 +4,7 @@ import { ArrowRight, Coins, Crown, Target, Trophy, Vote as VoteIcon } from "luci
 import { api } from "../lib/api";
 import type { User, VoteWithMarket } from "../lib/types";
 import { compact, pct, plural, signed, timeAgo } from "../lib/format";
+import { PUBLIC_SITE } from "../lib/site";
 import { getUserId, USER_UPDATED_EVENT } from "../lib/user";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -78,7 +79,7 @@ export default function Portfolio() {
               <h1 className="truncate text-xl font-bold sm:text-2xl">{displayName}</h1>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                 <span className="font-mono">{userId}</span>
-                {rank > 0 && (
+                {rank > 0 && !PUBLIC_SITE && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="text-warn">Rank #{rank}</span>
@@ -222,8 +223,8 @@ export default function Portfolio() {
         </section>
       </div>
 
-      {/* leaderboard */}
-      <aside className="card h-fit min-w-0 overflow-hidden">
+      {/* leaderboard: the public site only knows this visitor */}
+      <aside hidden={PUBLIC_SITE} className="card h-fit min-w-0 overflow-hidden">
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <Crown size={16} className="text-warn" aria-hidden="true" />
           <h2 className="font-semibold">Leaderboard</h2>

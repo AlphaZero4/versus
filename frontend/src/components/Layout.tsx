@@ -6,6 +6,7 @@ import { compact } from "../lib/format";
 import type { User } from "../lib/types";
 import { getUserId, USER_UPDATED_EVENT } from "../lib/user";
 import LiveTicker from "./LiveTicker";
+import { PUBLIC_SITE } from "../lib/site";
 
 const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: "/", label: "Markets", icon: LayoutGrid, end: true },
@@ -14,7 +15,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: "/signals", label: "Signals", icon: Activity },
   { to: "/sources", label: "Sources", icon: Database },
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
-];
+].filter(({ to }) => !PUBLIC_SITE || (to !== "/explore" && to !== "/sources"));
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -142,7 +143,7 @@ export default function Layout() {
               onKeyDown={(e) => {
                 if (e.key === "Escape") e.currentTarget.blur();
               }}
-              placeholder="Search markets and news"
+              placeholder={PUBLIC_SITE ? "Search markets" : "Search markets and news"}
               aria-label="Search"
               className="peer h-9 w-full rounded-lg border border-line bg-surface pl-9 pr-9 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-accent/60 focus:bg-surface-2 focus:ring-2 focus:ring-accent/20"
             />
@@ -177,6 +178,11 @@ export default function Layout() {
       {demo && (
         <p className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-center text-xs text-warn">
           Demo mode: the votes, odds and sample headlines are made up, and your votes are not saved.
+        </p>
+      )}
+      {PUBLIC_SITE && (
+        <p className="border-b border-line bg-surface px-4 py-1.5 text-center text-xs text-muted">
+          Your votes stay in this browser and are not shared, so the odds show only your own votes.
         </p>
       )}
       <LiveTicker />

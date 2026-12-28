@@ -19,6 +19,7 @@ import type {
   VoteResponse,
   VoteWithMarket,
 } from "./types";
+import { PUBLIC_SITE } from "./site";
 
 /** Relative base — in dev, Vite proxies /api to the Go server on port 8787. */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "/api";
@@ -41,8 +42,11 @@ function qs(params: Params = {}): string {
 
 const enc = encodeURIComponent;
 
+const send = async (url: string, init?: RequestInit): Promise<Response> =>
+  PUBLIC_SITE ? (await import("./browserApi")).browserFetch(url, init) : fetch(url, init);
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await send(`${API_BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
@@ -88,7 +92,11 @@ export const api = {
 
   // Trading signals
   signals: (p: { category?: string; ticker?: string } = {}) => http<Signal[]>(`/signals${qs(p)}`),
-  signalsCsvUrl: (p: { category?: string; ticker?: string } = {}) => `${API_BASE}/signals/export.csv${qs(p)}`,
+  signalsCsv: async (p: { category?: string; ticker?: string } = {}) => {
+    const res = await send(`${API_BASE}/signals/export.csv${qs(p)}`);
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return res.blob();
+  },
 
   // Users
   user: (id: string) => http<User>(`/users/${enc(id)}`),

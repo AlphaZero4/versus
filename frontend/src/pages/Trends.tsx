@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import type { LiveTopic, LiveTrends, TopItem, TopRead, TrendLocation } from "../lib/types";
 import { compact, timeAgo } from "../lib/format";
 import InterestChart from "../components/InterestChart";
+import { PUBLIC_SITE } from "../lib/site";
 
 const POLL_MS = 60_000;
 const DEFAULT_GEO = "IN";
@@ -39,7 +40,8 @@ export default function Trends() {
     let alive = true;
     api
       .trendLocations()
-      .then((l) => alive && setLocations(l))
+      // Wikipedia's lists are by country, and only countries have two-letter codes.
+      .then((l) => alive && setLocations(PUBLIC_SITE ? l.filter((x) => x.code.length === 2) : l))
       .catch(() => {});
     return () => {
       alive = false;
@@ -47,6 +49,7 @@ export default function Trends() {
   }, []);
 
   useEffect(() => {
+    if (PUBLIC_SITE) return setAuto(null); // Google does not let other websites read its list
     let alive = true;
     setLive(null);
     setLiveError(null);
@@ -87,7 +90,7 @@ export default function Trends() {
   // Without live searches, chart the most-read topic instead.
   useEffect(() => {
     const first = top?.items[0];
-    if (liveError && first) setAuto((a) => a ?? { q: first.title, article: first.title, lang: first.lang });
+    if ((liveError || PUBLIC_SITE) && first) setAuto((a) => a ?? { q: first.title, article: first.title, lang: first.lang });
   }, [liveError, top]);
 
   const show = (t: Topic, at = geo) => {
@@ -122,7 +125,9 @@ export default function Trends() {
     <div className="flex w-full min-w-0 flex-col gap-6">
       <header>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Trends</h1>
-        <p className="mt-1 text-sm text-muted">What people are searching for now, by country, state or US city.</p>
+        <p className="mt-1 text-sm text-muted">
+          {PUBLIC_SITE ? "What people read on Wikipedia, by country." : "What people are searching for now, by country, state or US city."}
+        </p>
       </header>
 
       <div className="card flex flex-col gap-2 p-3 sm:flex-row">
@@ -170,8 +175,8 @@ export default function Trends() {
 
       {topic && <InterestChart key={`${topic.lang}/${topic.article}/${topic.q}`} query={topic.q} article={topic.article} lang={topic.lang} />}
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className="flex min-w-0 flex-col gap-3">
+      <div className={PUBLIC_SITE ? undefined : "grid min-w-0 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}>
+        <section className={PUBLIC_SITE ? "hidden" : "flex min-w-0 flex-col gap-3"}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
               <TrendingUp size={18} className="text-accent" aria-hidden="true" />

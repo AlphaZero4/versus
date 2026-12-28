@@ -2,13 +2,22 @@
 
 Crowd-prediction markets in the style of Polymarket and Kalshi. People search trends and news, then vote with **points** (not money) on what happens next. The crowd's odds, momentum and news sentiment come back out as **trading signals**.
 
-> Personal, local use only. The API answers requests from this computer and nothing else, because there is no sign-in: each browser just gets an anonymous id. Odds move on real votes only. Paying out questions that have ended is not built yet, so staked points do not come back.
+**Public site: https://alphazero4.github.io/versus/**
+
+| | Public site | On your computer |
+|---|---|---|
+| Voting, odds, charts, signals, CSV export | Yes | Yes |
+| Votes | Stay in each visitor's browser, so everyone sees only their own | In one file, shared by every browser on this computer |
+| Trends | Most read on Wikipedia by country, interest over time | Also Google's trending searches by country, state and US city |
+| News and its 88 feeds, your own sources, demo mode | No. Many publishers allow personal use only | Yes |
+
+> Non-commercial. The local API answers requests from this computer and nothing else, because there is no sign-in: each browser just gets an anonymous id. Odds move on real votes only. Paying out questions that have ended is not built yet, so staked points do not come back.
 
 ## Run it
 
 You need **Go 1.23+** and **Node 20+**. There are no keys, accounts or databases to set up.
 
-1. Get the code (the repo is private, so sign in to GitHub first, for example with `gh auth login`):
+1. Get the code:
 
    ```bash
    git clone https://github.com/AlphaZero4/versus.git && cd versus
@@ -44,6 +53,20 @@ Settings are environment variables of the API, for example `DEMO=1 go run ./cmd/
 | `DATA_DIR` | `data` (inside `backend/`) | Holds `votes.jsonl` (your votes, back it up), `my-sources.json` and `trends.json`. Not in git |
 | `DEMO=1` | off | Made-up crowd, odds and headlines, for showing the UI. Uses its own source list and saves no votes |
 
+## The public site
+
+GitHub Pages serves files only, so the Go API is compiled to WebAssembly and runs inside the page. Voting rules and
+odds are the same code as in the local version. News sources are not part of that build.
+
+A push to `main` tests, builds and publishes the site (`.github/workflows/deploy.yml`); a pull request only tests and
+builds. To try the public version on your computer you need **Go 1.24+**. From the `versus` folder:
+
+```bash
+cd frontend && npm install && npm run build:site && npm run preview:site
+```
+
+Then open http://localhost:4173/versus/. The first visit downloads about 3.5 MB.
+
 ## Layout
 
 | Area | Where |
@@ -51,6 +74,7 @@ Settings are environment variables of the API, for example `DEMO=1 go run ./cmd/
 | Shared JSON contract | `backend/internal/model/model.go` ↔ `frontend/src/lib/types.ts` |
 | Markets, voting, odds history, story merging, signals, demo simulator | `backend/internal/store` |
 | REST API, local-only check, logging | `backend/internal/api`, `backend/cmd/server` |
+| The same API inside the page, for the public site | `backend/cmd/web`, `frontend/src/lib/browserApi.ts`, `frontend/src/lib/site.ts` |
 | Plug-and-play data sources | `backend/internal/sources`, `docs/DATA_SOURCES.md` |
 | Starter questions, demo data | `backend/internal/seed` |
 | UI pages | `frontend/src/pages`: Markets, Market detail, Search, Explore (news), Trends, Signals, Sources, Portfolio |
